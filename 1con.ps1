@@ -1053,10 +1053,10 @@ $Tools = @(
     },
     @{
         Group   = 'External tools'
-        Name    = 'Windows10Debloater'
+        Name    = 'Win10Debloat'
         Tip     = 'Opens Sycnex''s Windows10Debloater GUI in a new window (git.io/debloat).'
         Confirm = $null
-        Action  = { Start-ExternalScript -Name 'Windows10Debloater' -Command 'iwr -useb https://git.io/debloat | iex' }
+        Action  = { Start-ExternalScript -Name 'Win10Debloat' -Command 'iwr -useb https://git.io/debloat | iex' }
     },
     @{
         Group   = 'External tools'
