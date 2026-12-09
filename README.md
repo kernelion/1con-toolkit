@@ -14,16 +14,6 @@ If you are not running as Administrator, the script opens a new elevated window 
 
 ## Tools
 
-### External tools
-
-Each script opens in its own PowerShell window:
-
-- **Chris Titus WinUtil**: `iwr -useb https://christitus.com/win | iex`
-- **Win10Debloat**: `iwr -useb https://git.io/debloat | iex`
-- **Win11Debloat**: `& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))`
-- **BentoPDF**: opens the BentoPDF tools (bentopdf.com) in the browser.
-- **Ninite**: opens ninite.com in the browser.
-
 ### Install-Download
 
 - **Auto Install Apps**: downloads and silently installs the latest Google Chrome, Mozilla
@@ -43,6 +33,16 @@ it silently and creates a desktop shortcut.
 - **HopToDesk** (download: portable EXE; install: MSI)
 
 Installers are checked for a valid digital signature before running.
+
+### External tools
+
+Each script opens in its own PowerShell window:
+
+- **Chris Titus WinUtil**: `iwr -useb https://christitus.com/win | iex`
+- **Win10Debloat**: `iwr -useb https://git.io/debloat | iex`
+- **Win11Debloat**: `& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))`
+- **BentoPDF**: opens the BentoPDF tools (bentopdf.com) in the browser.
+- **Ninite**: opens ninite.com in the browser.
 
 ### Tools
 

@@ -1397,41 +1397,6 @@ function Start-ExternalScript {
 
 $Tools = @(
     @{
-        Group   = 'External tools'
-        Name    = 'Chris Titus WinUtil'
-        Tip     = 'Opens Chris Titus Tech''s Windows Utility in a new window (christitus.com/win).'
-        Confirm = $null
-        Action  = { Start-ExternalScript -Name 'Chris Titus WinUtil' -Command 'iwr -useb https://christitus.com/win | iex' }
-    },
-    @{
-        Group   = 'External tools'
-        Name    = 'Win10Debloat'
-        Tip     = 'Opens Sycnex''s Windows10Debloater GUI in a new window (git.io/debloat).'
-        Confirm = $null
-        Action  = { Start-ExternalScript -Name 'Win10Debloat' -Command 'iwr -useb https://git.io/debloat | iex' }
-    },
-    @{
-        Group   = 'External tools'
-        Name    = 'Win11Debloat'
-        Tip     = 'Opens Raphire''s Win11Debloat in a new window (debloat.raphi.re). Actively maintained, works on Windows 10 and 11.'
-        Confirm = $null
-        Action  = { Start-ExternalScript -Name 'Win11Debloat' -Command '& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))' }
-    },
-    @{
-        Group   = 'External tools'
-        Name    = 'BentoPDF'
-        Tip     = 'Opens the BentoPDF tools in your browser.'
-        Confirm = $null
-        Action  = { Write-Log 'Opening https://www.bentopdf.com/#tools-header ...'; Open-Url 'https://www.bentopdf.com/#tools-header' }
-    },
-    @{
-        Group   = 'External tools'
-        Name    = 'Ninite'
-        Tip     = 'Opens ninite.com in your browser.'
-        Confirm = $null
-        Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
-    },
-    @{
         Group   = 'Install-Download'
         Name    = 'Auto Install Apps'
         Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip, WinRAR and BleachBit.'
@@ -1496,6 +1461,41 @@ $Tools = @(
         Option  = $true
         Confirm = $null
         Action  = { param($t) Invoke-CatalogTool -Key 'HopToDesk' -Install $t.CheckBox.Checked }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'Chris Titus WinUtil'
+        Tip     = 'Opens Chris Titus Tech''s Windows Utility in a new window (christitus.com/win).'
+        Confirm = $null
+        Action  = { Start-ExternalScript -Name 'Chris Titus WinUtil' -Command 'iwr -useb https://christitus.com/win | iex' }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'Win10Debloat'
+        Tip     = 'Opens Sycnex''s Windows10Debloater GUI in a new window (git.io/debloat).'
+        Confirm = $null
+        Action  = { Start-ExternalScript -Name 'Win10Debloat' -Command 'iwr -useb https://git.io/debloat | iex' }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'Win11Debloat'
+        Tip     = 'Opens Raphire''s Win11Debloat in a new window (debloat.raphi.re). Actively maintained, works on Windows 10 and 11.'
+        Confirm = $null
+        Action  = { Start-ExternalScript -Name 'Win11Debloat' -Command '& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))' }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'BentoPDF'
+        Tip     = 'Opens the BentoPDF tools in your browser.'
+        Confirm = $null
+        Action  = { Write-Log 'Opening https://www.bentopdf.com/#tools-header ...'; Open-Url 'https://www.bentopdf.com/#tools-header' }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'Ninite'
+        Tip     = 'Opens ninite.com in your browser.'
+        Confirm = $null
+        Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
     },
     @{
         Group   = 'Tools'
