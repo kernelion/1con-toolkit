@@ -99,8 +99,9 @@ function Invoke-Process {
 }
 
 function New-WebClient {
+    param([string]$Agent = $UserAgent)
     $wc = New-Object System.Net.WebClient
-    $wc.Headers['User-Agent'] = $UserAgent
+    $wc.Headers['User-Agent'] = $Agent
     $wc.Encoding = [Text.Encoding]::UTF8
     return $wc
 }
@@ -157,7 +158,11 @@ function Get-BrandImage {
 # Downloads a file without freezing the window.
 function Invoke-Download {
     param([string]$Url, [string]$OutFile, [int]$TimeoutSec = 1800)
-    $wc = New-WebClient
+    # SourceForge sends browsers to a "your download will start" page; a download
+    # tool's User-Agent gets redirected straight to the file on a mirror.
+    $agent = $UserAgent
+    if ($Url -match 'sourceforge\.net') { $agent = 'Wget/1.21.4' }
+    $wc = New-WebClient -Agent $agent
     try {
         $task = $wc.DownloadFileTaskAsync([Uri]$Url, $OutFile)
         if (-not (Wait-Until -Condition { $task.IsCompleted } -TimeoutSec $TimeoutSec)) {
@@ -168,6 +173,17 @@ function Invoke-Download {
     } finally { $wc.Dispose() }
     $mb = [math]::Round((Get-Item -LiteralPath $OutFile).Length / 1MB, 1)
     Write-Log "Downloaded $mb MB"
+}
+
+# True if the file looks like an installer: EXE (starts with MZ) or MSI (starts with D0 CF).
+function Test-InstallerFile {
+    param([string]$Path)
+    $head = New-Object byte[] 2
+    $fs = [IO.File]::OpenRead($Path)
+    try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
+    $isExe = ($head[0] -eq 0x4D) -and ($head[1] -eq 0x5A)
+    $isMsi = ($head[0] -eq 0xD0) -and ($head[1] -eq 0xCF)
+    return ($isExe -or $isMsi)
 }
 
 # Checks the Authenticode signature of a downloaded file and returns its status
@@ -1018,12 +1034,16 @@ function Install-Apps {
             Invoke-Download -Url $info.Url -OutFile $file
 
             # Make sure we got an installer and not a web page (EXE starts with MZ, MSI with D0 CF)
-            $head = New-Object byte[] 2
-            $fs = [IO.File]::OpenRead($file)
-            try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
-            $isExe = ($head[0] -eq 0x4D) -and ($head[1] -eq 0x5A)
-            $isMsi = ($head[0] -eq 0xD0) -and ($head[1] -eq 0xCF)
-            if (-not ($isExe -or $isMsi)) { throw 'The download is not an installer (the site returned a web page)' }
+            if (-not (Test-InstallerFile $file)) {
+                # A download page with a meta refresh: follow its link once
+                $page = [IO.File]::ReadAllText($file)
+                $m = [regex]::Match($page, 'http-equiv="refresh"[^>]*url=([^"''>]+)', 'IgnoreCase')
+                if (-not $m.Success) { throw 'The download is not an installer (the site returned a web page)' }
+                $next = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value.Trim())
+                Write-Log 'The site returned a download page; following its link...'
+                Invoke-Download -Url $next -OutFile $file
+                if (-not (Test-InstallerFile $file)) { throw 'The download is not an installer (the site returned a web page)' }
+            }
 
             $sigStatus = Test-FileSignature $file
             if ($sigStatus -eq 'HashMismatch') {
