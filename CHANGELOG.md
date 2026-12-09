@@ -7,7 +7,7 @@ New features raise MINOR, fixes and small visual changes raise PATCH.
 ## [1.0.1] - 2026-12-09
 
 - Top of the menu shows only "1con Toolkit" and the version, in black.
-- The 1con logo moved to the footer: "Powered by <logo>", centered, with the public IP centered above it.
+- The 1con logo moved to the footer: "Powered by" followed by the logo, centered, with the public IP centered above it.
 
 ## [1.0.0] - 2026-12-09
 
