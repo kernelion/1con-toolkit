@@ -582,6 +582,114 @@ function Get-SmartData {
     return $map
 }
 
+# --- NVMe SMART / Health Information log (log page 0x02) ---
+# Read through IOCTL_STORAGE_QUERY_PROPERTY (works with the Windows NVMe driver, stornvme;
+# some vendor or RAID drivers do not support it, and then only Windows data is shown).
+$NvmeSource = @'
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace OneCon {
+    public static class Nvme {
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(SafeFileHandle device, uint code, byte[] inBuffer, int inSize, byte[] outBuffer, int outSize, out int returned, IntPtr overlapped);
+
+        public static byte[] GetHealthLog(int diskNumber) {
+            using (SafeFileHandle h = CreateFile(@"\\.\PhysicalDrive" + diskNumber, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+                if (h.IsInvalid) { return null; }
+                // STORAGE_PROPERTY_QUERY (8 bytes) + STORAGE_PROTOCOL_SPECIFIC_DATA (40 bytes) + log page (512 bytes)
+                byte[] buf = new byte[8 + 40 + 512];
+                BitConverter.GetBytes(50).CopyTo(buf, 0);   // StorageDeviceProtocolSpecificProperty
+                BitConverter.GetBytes(0).CopyTo(buf, 4);    // PropertyStandardQuery
+                BitConverter.GetBytes(3).CopyTo(buf, 8);    // ProtocolTypeNvme
+                BitConverter.GetBytes(2).CopyTo(buf, 12);   // NVMeDataTypeLogPage
+                BitConverter.GetBytes(2).CopyTo(buf, 16);   // NVME_LOG_PAGE_HEALTH_INFO
+                BitConverter.GetBytes(0).CopyTo(buf, 20);   // sub value
+                BitConverter.GetBytes(40).CopyTo(buf, 24);  // ProtocolDataOffset
+                BitConverter.GetBytes(512).CopyTo(buf, 28); // ProtocolDataLength
+                int returned;
+                if (!DeviceIoControl(h, 0x002D1400, buf, buf.Length, buf, buf.Length, out returned, IntPtr.Zero)) { return null; }
+                // Reply: STORAGE_PROTOCOL_DATA_DESCRIPTOR (Version, Size, then the protocol data header at offset 8)
+                int offset = BitConverter.ToInt32(buf, 8 + 16);
+                int length = BitConverter.ToInt32(buf, 8 + 20);
+                if (length < 512 || offset < 0 || 8 + offset + 512 > buf.Length) { return null; }
+                byte[] log = new byte[512];
+                Array.Copy(buf, 8 + offset, log, 0, 512);
+                return log;
+            }
+        }
+    }
+}
+'@
+
+# Little-endian 128-bit counter as a double (NVMe counters are 16 bytes)
+function Get-Le128 {
+    param([byte[]]$Bytes, [int]$Offset)
+    $low  = [double][BitConverter]::ToUInt64($Bytes, $Offset)
+    $high = [double][BitConverter]::ToUInt64($Bytes, $Offset + 8)
+    return ($low + $high * 18446744073709551616.0)
+}
+
+function Get-NvmeHealth {
+    param([int]$DiskNumber)
+    if (-not ('OneCon.Nvme' -as [type])) {
+        try { Add-Type -TypeDefinition $NvmeSource -ErrorAction Stop } catch { return $null }
+    }
+    $log = $null
+    try { $log = [OneCon.Nvme]::GetHealthLog($DiskNumber) } catch { $log = $null }
+    if ($null -eq $log) { return $null }
+    if ($log.Length -lt 512) { return $null }
+
+    $cw          = [int]$log[0]
+    $tempC       = [int][BitConverter]::ToUInt16($log, 1) - 273
+    $spare       = [int]$log[3]
+    $spareThr    = [int]$log[4]
+    $used        = [int]$log[5]
+    $unitsRead   = Get-Le128 $log 32
+    $unitsWrite  = Get-Le128 $log 48
+    $hostReads   = Get-Le128 $log 64
+    $hostWrites  = Get-Le128 $log 80
+    $busyMin     = Get-Le128 $log 96
+    $cycles      = Get-Le128 $log 112
+    $hours       = Get-Le128 $log 128
+    $unsafe      = Get-Le128 $log 144
+    $mediaErr    = Get-Le128 $log 160
+    $errEntries  = Get-Le128 $log 176
+    $warnTempMin = [double][BitConverter]::ToUInt32($log, 192)
+    $critTempMin = [double][BitConverter]::ToUInt32($log, 196)
+    $bytesRead   = $unitsRead * 512000.0
+    $bytesWrite  = $unitsWrite * 512000.0
+
+    # Rows for the table: ID, attribute, value, highlight
+    $rows = New-Object System.Collections.ArrayList
+    [void]$rows.Add(@('01', 'Critical Warning', ('0x{0:X2}' -f $cw), ($cw -ne 0)))
+    [void]$rows.Add(@('02', 'Composite Temperature', "$tempC $($Deg)C", ($tempC -ge 70)))
+    [void]$rows.Add(@('03', 'Available Spare', "$spare %", ($spare -le $spareThr)))
+    [void]$rows.Add(@('04', 'Available Spare Threshold', "$spareThr %", $false))
+    [void]$rows.Add(@('05', 'Percentage Used', "$used %", ($used -ge 90)))
+    [void]$rows.Add(@('06', 'Data Units Read', ('{0:N0}  ({1})' -f $unitsRead, (Format-Size $bytesRead)), $false))
+    [void]$rows.Add(@('07', 'Data Units Written', ('{0:N0}  ({1})' -f $unitsWrite, (Format-Size $bytesWrite)), $false))
+    [void]$rows.Add(@('08', 'Host Read Commands', ('{0:N0}' -f $hostReads), $false))
+    [void]$rows.Add(@('09', 'Host Write Commands', ('{0:N0}' -f $hostWrites), $false))
+    [void]$rows.Add(@('0A', 'Controller Busy Time (minutes)', ('{0:N0}' -f $busyMin), $false))
+    [void]$rows.Add(@('0B', 'Power Cycles', ('{0:N0}' -f $cycles), $false))
+    [void]$rows.Add(@('0C', 'Power On Hours', ('{0:N0}' -f $hours), $false))
+    [void]$rows.Add(@('0D', 'Unsafe Shutdowns', ('{0:N0}' -f $unsafe), $false))
+    [void]$rows.Add(@('0E', 'Media and Data Integrity Errors', ('{0:N0}' -f $mediaErr), ($mediaErr -gt 0)))
+    [void]$rows.Add(@('0F', 'Number of Error Information Log Entries', ('{0:N0}' -f $errEntries), $false))
+    [void]$rows.Add(@('10', 'Warning Temperature Time (minutes)', ('{0:N0}' -f $warnTempMin), ($warnTempMin -gt 0)))
+    [void]$rows.Add(@('11', 'Critical Temperature Time (minutes)', ('{0:N0}' -f $critTempMin), ($critTempMin -gt 0)))
+
+    return @{
+        CriticalWarning = $cw;  TemperatureC = $tempC; AvailableSpare = $spare; SpareThreshold = $spareThr
+        PercentUsed = $used;    PowerCycles = $cycles; PowerOnHours = $hours;  UnsafeShutdowns = $unsafe
+        MediaErrors = $mediaErr; BytesRead = $bytesRead; BytesWritten = $bytesWrite
+        Rows = $rows.ToArray()
+    }
+}
+
 # Builds the health information of one physical disk.
 function Get-OneDiskHealth {
     param($Disk, $Smart, $Drives)
@@ -618,6 +726,9 @@ function Get-OneDiskHealth {
 
     $isSsd = ("$($p.MediaType)" -eq 'SSD') -or ("$($p.BusType)" -eq 'NVMe')
 
+    $nvme = $null
+    if ("$($p.BusType)" -eq 'NVMe' -and $num -match '^\d+$') { $nvme = Get-NvmeHealth -DiskNumber ([int]$num) }
+
     $temp = $null
     if ($rel -and $rel.Temperature) { $temp = [int]$rel.Temperature }
     elseif ($attr.ContainsKey(194)) { $temp = $attr[194].RawLow }
@@ -645,6 +756,15 @@ function Get-OneDiskHealth {
         }
     }
 
+    # NVMe health log values are the most accurate for NVMe disks
+    if ($nvme) {
+        if ($nvme.TemperatureC -gt 0) { $temp = $nvme.TemperatureC }
+        $hours  = $nvme.PowerOnHours
+        $cycles = $nvme.PowerCycles
+        $life   = 100 - $nvme.PercentUsed
+        if ($life -lt 0) { $life = 0 }
+    }
+
     # Health assessment: 0 = Good, 1 = Caution, 2 = Bad
     $level   = 0
     $reasons = New-Object System.Collections.ArrayList
@@ -664,6 +784,15 @@ function Get-OneDiskHealth {
         }
     }
     if ($null -ne $life -and $life -le 10) { if ($level -lt 1) { $level = 1 }; [void]$reasons.Add("Only $life% life remaining") }
+    if ($nvme) {
+        $cw = $nvme.CriticalWarning
+        if ($cw -band 1)  { $level = 2; [void]$reasons.Add('Available spare is below its threshold') }
+        if ($cw -band 2)  { if ($level -lt 1) { $level = 1 }; [void]$reasons.Add('Temperature is outside the safe range') }
+        if ($cw -band 4)  { $level = 2; [void]$reasons.Add('NVMe reliability is degraded') }
+        if ($cw -band 8)  { $level = 2; [void]$reasons.Add('The drive has switched to read-only mode') }
+        if ($cw -band 16) { if ($level -lt 1) { $level = 1 }; [void]$reasons.Add('Volatile memory backup has failed') }
+        if ($nvme.MediaErrors -gt 0) { if ($level -lt 1) { $level = 1 }; [void]$reasons.Add("$($nvme.MediaErrors) media and data integrity errors") }
+    }
 
     $readErrors  = $null
     $writeErrors = $null
@@ -673,7 +802,7 @@ function Get-OneDiskHealth {
     $status = 'Good'
     if ($level -eq 1) { $status = 'Caution' }
     if ($level -eq 2) { $status = 'Bad' }
-    if ($hs -eq '' -and -not $hasSmart -and -not $rel) { $status = 'Unknown' }
+    if ($hs -eq '' -and -not $hasSmart -and -not $rel -and -not $nvme) { $status = 'Unknown' }
 
     return [pscustomobject]@{
         Number       = $num
@@ -694,6 +823,7 @@ function Get-OneDiskHealth {
         Status       = $status
         Reasons      = $reasons.ToArray()
         Attributes   = $attrs.ToArray()
+        Nvme         = $nvme
     }
 }
 
@@ -741,7 +871,7 @@ function Update-DiskTabs {
         # --- Summary area ---
         $top = New-Object System.Windows.Forms.Panel
         $top.Dock   = 'Top'
-        $top.Height = 300
+        $top.Height = 320
 
         $badge = New-Object System.Windows.Forms.Label
         $badge.Location  = New-Object System.Drawing.Point(12, 12)
@@ -780,6 +910,7 @@ function Update-DiskTabs {
             @('Drive letters',    $(if ($d.Letters) { $d.Letters } else { '-' })),
             @('Power-on hours',   $(if ($null -ne $d.PowerOnHours) { '{0:N0} hours ({1:N0} days)' -f $d.PowerOnHours, [math]::Floor($d.PowerOnHours / 24) } else { $na })),
             @('Power-on count',   $(if ($null -ne $d.PowerCycles) { '{0:N0}' -f $d.PowerCycles } else { $na })),
+            @('Read / written',   $(if ($d.Nvme) { "$(Format-Size $d.Nvme.BytesRead) / $(Format-Size $d.Nvme.BytesWritten)" } else { $na })),
             @('Read errors',      $(if ($null -ne $d.ReadErrors) { "$($d.ReadErrors) uncorrected" } else { $na })),
             @('Write errors',     $(if ($null -ne $d.WriteErrors) { "$($d.WriteErrors) uncorrected" } else { $na })),
             @('Windows status',   $(if ($d.WindowsState) { $d.WindowsState } else { $na })),
@@ -831,6 +962,24 @@ function Update-DiskTabs {
                 } elseif ((@(5, 197, 198) -contains $a.Id) -and $a.Raw -gt 0) {
                     $item.BackColor = [System.Drawing.Color]::FromArgb(255, 240, 190)
                 }
+                [void]$list.Items.Add($item)
+            }
+            $page.Controls.Add($list)
+        } elseif ($d.Nvme) {
+            $list = New-Object System.Windows.Forms.ListView
+            $list.View          = 'Details'
+            $list.FullRowSelect = $true
+            $list.GridLines     = $true
+            $list.Dock          = 'Fill'
+            $list.Font          = New-Object System.Drawing.Font('Consolas', 9.5)
+            [void]$list.Columns.Add('ID', 50)
+            [void]$list.Columns.Add('Attribute (NVMe SMART / Health Information)', 380)
+            [void]$list.Columns.Add('Raw value', 250)
+            foreach ($r in $d.Nvme.Rows) {
+                $item = New-Object System.Windows.Forms.ListViewItem($r[0])
+                [void]$item.SubItems.Add($r[1])
+                [void]$item.SubItems.Add($r[2])
+                if ($r[3]) { $item.BackColor = [System.Drawing.Color]::FromArgb(255, 240, 190) }
                 [void]$list.Items.Add($item)
             }
             $page.Controls.Add($list)
