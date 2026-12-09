@@ -532,8 +532,8 @@ function Get-SmartData {
             if ($o + 11 -ge $bytes.Length) { break }
             $id = [int]$bytes[$o]
             if ($id -eq 0) { continue }
-            [decimal]$raw = 0
-            for ($b = 10; $b -ge 5; $b--) { $raw = $raw * 256 + $bytes[$o + $b] }
+            $raw = [double]0
+            for ($b = 10; $b -ge 5; $b--) { $raw = ($raw * 256.0) + [double]$bytes[$o + $b] }
             $threshold = $null
             if ($tBytes) {
                 for ($j = 0; $j -lt 30; $j++) {
@@ -557,7 +557,7 @@ function Get-SmartData {
 function Get-DiskHealth {
     $smart  = Get-SmartData
     $drives = @(Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue)
-    $phys   = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Sort-Object { try { [int]$_.DeviceId } catch { 999 } })
+    $phys   = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Sort-Object { [int]('0' + ($_.DeviceId -replace '\D', '')) })
     $disks  = New-Object System.Collections.Generic.List[object]
 
     foreach ($p in $phys) {
@@ -591,12 +591,12 @@ function Get-DiskHealth {
         elseif ($attr[190]) { $temp = $attr[190].RawLow }
 
         $hours = $null
-        if ($rel -and $rel.PowerOnHours) { $hours = [decimal]$rel.PowerOnHours }
+        if ($rel -and $rel.PowerOnHours) { $hours = [double]$rel.PowerOnHours }
         elseif ($attr[9]) { $hours = $attr[9].Raw }
 
         $cycles = $null
         if ($attr[12]) { $cycles = $attr[12].Raw }
-        elseif ($rel -and $rel.StartStopCycleCount) { $cycles = [decimal]$rel.StartStopCycleCount }
+        elseif ($rel -and $rel.StartStopCycleCount) { $cycles = [double]$rel.StartStopCycleCount }
 
         $life = $null
         if ($isSsd) {
@@ -606,7 +606,7 @@ function Get-DiskHealth {
             elseif ($attr[233]) { $life = $attr[233].Current }
             elseif ($attr[177]) { $life = $attr[177].Current }
             elseif ($attr[173]) { $life = $attr[173].Current }
-            if ($null -ne $life) { $life = [math]::Max(0, [math]::Min(100, [int]$life)) }
+            if ($null -ne $life) { $life = [int]$life; if ($life -lt 0) { $life = 0 }; if ($life -gt 100) { $life = 100 } }
         }
 
         # Health assessment: 0 = Good, 1 = Caution, 2 = Bad
@@ -614,7 +614,7 @@ function Get-DiskHealth {
         $reasons = New-Object System.Collections.Generic.List[string]
         $hs = "$($p.HealthStatus)"
         if ($hs -eq 'Unhealthy') { $level = 2; $reasons.Add('Windows reports the disk as Unhealthy') }
-        elseif ($hs -eq 'Warning') { $level = [math]::Max($level, 1); $reasons.Add('Windows reports a warning for this disk') }
+        elseif ($hs -eq 'Warning') { if ($level -lt 1) { $level = 1 }; $reasons.Add('Windows reports a warning for this disk') }
         if ($s -and $s.PredictFailure) { $level = 2; $reasons.Add('SMART predicts a failure') }
         foreach ($a in $attrs) {
             if ($a.Threshold -gt 0 -and $a.Current -le $a.Threshold) {
@@ -623,41 +623,46 @@ function Get-DiskHealth {
         }
         foreach ($check in @(@(5, 'reallocated sectors'), @(197, 'pending sectors'), @(198, 'uncorrectable sectors'))) {
             $a = $attr[$check[0]]
-            if ($a -and $a.Raw -gt 0) { $level = [math]::Max($level, 1); $reasons.Add("$($a.Raw) $($check[1])") }
+            if ($a -and $a.Raw -gt 0) { if ($level -lt 1) { $level = 1 }; $reasons.Add("$($a.Raw) $($check[1])") }
         }
-        if ($null -ne $life -and $life -le 10) { $level = [math]::Max($level, 1); $reasons.Add("Only $life% life remaining") }
+        if ($null -ne $life -and $life -le 10) { if ($level -lt 1) { $level = 1 }; $reasons.Add("Only $life% life remaining") }
         if ($rel -and $rel.ReadErrorsUncorrected -gt 0) {
-            $level = [math]::Max($level, 1); $reasons.Add("$($rel.ReadErrorsUncorrected) uncorrected read errors")
+            if ($level -lt 1) { $level = 1 }; $reasons.Add("$($rel.ReadErrorsUncorrected) uncorrected read errors")
         }
 
         $status = if ($hs -eq '' -and -not $s -and -not $rel) { 'Unknown' } else { @('Good', 'Caution', 'Bad')[$level] }
 
-        $disks.Add([pscustomobject]@{
+        $readErrors  = $null
+        $writeErrors = $null
+        if ($rel) { $readErrors = $rel.ReadErrorsUncorrected; $writeErrors = $rel.WriteErrorsUncorrected }
+
+        $diskInfo = [pscustomobject]@{
             Number       = $num
             Model        = "$($p.FriendlyName)".Trim()
             Serial       = "$($p.SerialNumber)".Trim()
             Firmware     = "$($p.FirmwareVersion)".Trim()
             Bus          = "$($p.BusType)"
             MediaType    = "$($p.MediaType)"
-            Size         = [decimal]$p.Size
+            Size         = [double]$p.Size
             Letters      = $letters
             Temperature  = $temp
             PowerOnHours = $hours
             PowerCycles  = $cycles
             Life         = $life
-            ReadErrors   = if ($rel) { $rel.ReadErrorsUncorrected } else { $null }
-            WriteErrors  = if ($rel) { $rel.WriteErrorsUncorrected } else { $null }
+            ReadErrors   = $readErrors
+            WriteErrors  = $writeErrors
             WindowsState = $hs
             Status       = $status
-            Reasons      = @($reasons)
+            Reasons      = $reasons.ToArray()
             Attributes   = $attrs
-        })
+        }
+        $disks.Add($diskInfo)
     }
     return $disks
 }
 
 function Format-Size {
-    param([decimal]$Bytes)
+    param([double]$Bytes)
     if ($Bytes -ge 1TB) { return '{0:N2} TB' -f ($Bytes / 1TB) }
     return '{0:N1} GB' -f ($Bytes / 1GB)
 }
@@ -1040,56 +1045,6 @@ function Start-ExternalScript {
 
 $Tools = @(
     @{
-        Group   = 'Tools'
-        Name    = 'AnyDesk Reset'
-        Tip     = 'Stops AnyDesk, uninstalls it, deletes its settings folders and downloads the latest version to the Desktop.'
-        Confirm = "This will:`n`n1. Stop AnyDesk`n2. Uninstall it`n3. Delete the AppData\Roaming\AnyDesk folder (and ProgramData\AnyDesk)`n4. Download the latest version to the Desktop`n`nAnyDesk will get a new ID and its settings will be lost. Continue?"
-        Action  = { Invoke-AnyDeskReset }
-    },
-    @{
-        Group   = 'Tools'
-        Name    = 'System Info'
-        Tip     = 'Shows basic information about this computer, including internal and public IP.'
-        Confirm = $null
-        Action  = { Show-SystemInfo }
-    },
-    @{
-        Group   = 'Tools'
-        Name    = 'Disk Health'
-        Tip     = 'Opens a window with the health, temperature and SMART data of every disk.'
-        Confirm = $null
-        Action  = { Show-DiskHealth }
-    },
-    @{
-        Group   = 'Tools'
-        Name    = 'PS History'
-        Small   = $true
-        Tip     = 'Opens the PowerShell command history (ConsoleHost_history.txt) in Notepad.'
-        Confirm = $null
-        Action  = { Open-PSHistory }
-    },
-    @{
-        Group   = 'Install'
-        Name    = 'Install Apps'
-        Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip, WinRAR and BleachBit.'
-        Confirm = $null
-        Action  = { Invoke-AppInstaller }
-    },
-    @{
-        Group   = 'Install'
-        Name    = 'Open Ninite'
-        Tip     = 'Opens ninite.com in your browser.'
-        Confirm = $null
-        Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
-    },
-    @{
-        Group   = 'Web tools'
-        Name    = 'BentoPDF'
-        Tip     = 'Opens the BentoPDF tools in your browser.'
-        Confirm = $null
-        Action  = { Write-Log 'Opening https://www.bentopdf.com/#tools-header ...'; Open-Url 'https://www.bentopdf.com/#tools-header' }
-    },
-    @{
         Group   = 'External tools'
         Name    = 'Chris Titus WinUtil'
         Tip     = 'Opens Chris Titus Tech''s Windows Utility in a new window (christitus.com/win).'
@@ -1109,6 +1064,55 @@ $Tools = @(
         Tip     = 'Opens Raphire''s Win11Debloat in a new window (debloat.raphi.re). Actively maintained, works on Windows 10 and 11.'
         Confirm = $null
         Action  = { Start-ExternalScript -Name 'Win11Debloat' -Command '& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))' }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'BentoPDF'
+        Tip     = 'Opens the BentoPDF tools in your browser.'
+        Confirm = $null
+        Action  = { Write-Log 'Opening https://www.bentopdf.com/#tools-header ...'; Open-Url 'https://www.bentopdf.com/#tools-header' }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'Install Apps'
+        Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip, WinRAR and BleachBit.'
+        Confirm = $null
+        Action  = { Invoke-AppInstaller }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'Open Ninite'
+        Tip     = 'Opens ninite.com in your browser.'
+        Confirm = $null
+        Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
+    },
+    @{
+        Group   = 'Tools'
+        Name    = 'System Info'
+        Tip     = 'Shows basic information about this computer, including internal and public IP.'
+        Confirm = $null
+        Action  = { Show-SystemInfo }
+    },
+    @{
+        Group   = 'Tools'
+        Name    = 'Disk Health'
+        Tip     = 'Opens a window with the health, temperature and SMART data of every disk.'
+        Confirm = $null
+        Action  = { Show-DiskHealth }
+    },
+    @{
+        Group   = 'Tools'
+        Name    = 'AnyDesk Reset'
+        Tip     = 'Stops AnyDesk, uninstalls it, deletes its settings folders and downloads the latest version to the Desktop.'
+        Confirm = "This will:`n`n1. Stop AnyDesk`n2. Uninstall it`n3. Delete the AppData\Roaming\AnyDesk folder (and ProgramData\AnyDesk)`n4. Download the latest version to the Desktop`n`nAnyDesk will get a new ID and its settings will be lost. Continue?"
+        Action  = { Invoke-AnyDeskReset }
+    },
+    @{
+        Group   = 'Tools'
+        Name    = 'PS History'
+        Tip     = 'Opens the PowerShell command history (ConsoleHost_history.txt) in Notepad.'
+        Confirm = $null
+        Action  = { Open-PSHistory }
     }
 )
 
@@ -1141,8 +1145,8 @@ $leftSide.Width = 270
 
 $panel = New-Object System.Windows.Forms.FlowLayoutPanel
 $panel.Dock          = 'Fill'
-$panel.FlowDirection = 'TopDown'
-$panel.WrapContents  = $false
+$panel.FlowDirection = 'LeftToRight'   # two small buttons per row
+$panel.WrapContents  = $true
 $panel.AutoScroll    = $true
 $panel.Padding       = New-Object System.Windows.Forms.Padding(12)
 
@@ -1182,6 +1186,7 @@ $logo.Add_Click({ Open-Url $HomeUrl })
 $toolTipLogo = New-Object System.Windows.Forms.ToolTip
 $toolTipLogo.SetToolTip($logo, $HomeUrl)
 $panel.Controls.Add($logo)
+$panel.SetFlowBreak($logo, $true)
 
 $header = New-Object System.Windows.Forms.Label
 $header.Text     = $AppTitle
@@ -1189,9 +1194,11 @@ $header.Font     = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawin
 $header.AutoSize = $true
 $header.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 3, 14)
 $panel.Controls.Add($header)
+$panel.SetFlowBreak($header, $true)
 
 $toolTip = New-Object System.Windows.Forms.ToolTip
 $lastGroup = $null
+$lastControl = $header
 
 foreach ($tool in $Tools) {
     if ($tool.Group -and $tool.Group -ne $lastGroup) {
@@ -1202,21 +1209,18 @@ foreach ($tool in $Tools) {
         $groupLabel.AutoSize  = $true
         $topMargin = if ($lastGroup) { 16 } else { 0 }
         $groupLabel.Margin    = New-Object System.Windows.Forms.Padding(3, $topMargin, 3, 4)
+        $panel.SetFlowBreak($lastControl, $true)   # each group starts on a new row
         $panel.Controls.Add($groupLabel)
+        $panel.SetFlowBreak($groupLabel, $true)
         $lastGroup = $tool.Group
     }
 
     $btn = New-Object System.Windows.Forms.Button
     $btn.Text   = $tool.Name
     $btn.Tag    = $tool
-    if ($tool.Small) {
-        $btn.Width  = 116
-        $btn.Height = 28
-        $btn.Font   = New-Object System.Drawing.Font('Segoe UI', 8.5)
-    } else {
-        $btn.Width  = 236
-        $btn.Height = 42
-    }
+    $btn.Width  = 116
+    $btn.Height = 28
+    $btn.Font   = New-Object System.Drawing.Font('Segoe UI', 8.5)
     $toolTip.SetToolTip($btn, $tool.Tip)
 
     $btn.Add_Click({
@@ -1236,13 +1240,14 @@ foreach ($tool in $Tools) {
             & $t.Action
             Write-Log "Done: $($t.Name)" OK
         } catch {
-            Write-Log "Error: $($_.Exception.Message)" Error
+            Write-Log "Error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" Error
         } finally {
             $panel.Enabled = $true
             $form.UseWaitCursor = $false
         }
     })
     $panel.Controls.Add($btn)
+    $lastControl = $btn
 }
 
 # Order matters: add the Fill control first, then the docked edges
