@@ -25,9 +25,18 @@ If you are not running as Administrator, the script opens a new elevated window 
 ### Install
 
 - **Install Apps**: downloads and silently installs the latest Google Chrome, Mozilla
-  Firefox, Notepad++, 7-Zip and WinRAR (Ninite-style). You can untick the ones you
+  Firefox, Notepad++, 7-Zip, WinRAR and BleachBit (Ninite-style). You can untick the ones you
   don't want. Installers are checked for a valid digital signature before running.
 - **Open Ninite**: opens ninite.com in the browser.
+
+### Web tools
+
+- **BentoPDF**: opens the BentoPDF tools (bentopdf.com) in the browser.
+
+### Small buttons
+
+- **PS History**: opens the PowerShell command history
+  (`%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`) in Notepad.
 
 ### External tools
 

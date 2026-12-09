@@ -866,6 +866,16 @@ function Get-WinRarLatest {
     return @{ Url = "https://www.rarlab.com/rar/winrar-x64-$num.exe"; File = "winrar-x64-$num.exe"; Version = $num.Insert($num.Length - 2, '.') }
 }
 
+function Get-BleachBitLatest {
+    $html = Get-WebString -Url 'https://www.bleachbit.org/download/windows'
+    # Main installer only (not the -English variant)
+    $versions = @([regex]::Matches($html, 'BleachBit-(\d+\.\d+(?:\.\d+)?)-setup\.exe') |
+        ForEach-Object { [version]$_.Groups[1].Value } | Sort-Object -Descending -Unique)
+    if ($versions.Count -eq 0) { throw 'Could not find the BleachBit download on bleachbit.org' }
+    $v = "$($versions[0])"
+    return @{ Url = "https://download.bleachbit.org/BleachBit-$v-setup.exe"; File = "BleachBit-$v-setup.exe"; Version = $v }
+}
+
 function Get-FirefoxLanguage {
     $culture = (Get-UICulture).Name
     if ($culture -eq 'en-GB') { return 'en-GB' }
@@ -880,7 +890,8 @@ $AppCatalog = @(
     @{ Name = 'Mozilla Firefox'; Args = '/S'; Resolve = { @{ Url = "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=$(Get-FirefoxLanguage)"; File = 'FirefoxSetup.exe' } } },
     @{ Name = 'Notepad++';       Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'notepad-plus-plus/notepad-plus-plus' -Pattern '^npp\.[\d\.]+\.Installer\.x64\.exe$' } },
     @{ Name = '7-Zip';           Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ip7z/7zip' -Pattern '^7z\d+-x64\.exe$' } },
-    @{ Name = 'WinRAR';          Args = '/S'; Resolve = { Get-WinRarLatest } }
+    @{ Name = 'WinRAR';          Args = '/S'; Resolve = { Get-WinRarLatest } },
+    @{ Name = 'BleachBit';       Args = '/S /allusers'; AllowUnsigned = $true; Resolve = { Get-BleachBitLatest } }
 )
 
 function Show-AppPicker {
@@ -899,9 +910,10 @@ function Show-AppPicker {
     $lbl.Size     = New-Object System.Drawing.Size(300, 40)
     $dlg.Controls.Add($lbl)
 
+    $dlg.ClientSize = New-Object System.Drawing.Size(330, (110 + 26 * $AppCatalog.Count))
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.Location     = New-Object System.Drawing.Point(14, 56)
-    $list.Size         = New-Object System.Drawing.Size(300, 160)
+    $list.Size         = New-Object System.Drawing.Size(300, (10 + 26 * $AppCatalog.Count))
     $list.CheckOnClick = $true
     foreach ($app in $AppCatalog) { [void]$list.Items.Add($app.Name, $true) }
     $dlg.Controls.Add($list)
@@ -909,14 +921,14 @@ function Show-AppPicker {
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text         = 'Install'
     $ok.Size         = New-Object System.Drawing.Size(95, 32)
-    $ok.Location     = New-Object System.Drawing.Point(118, 236)
+    $ok.Location     = New-Object System.Drawing.Point(118, ($dlg.ClientSize.Height - 46))
     $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
     $dlg.Controls.Add($ok)
 
     $cancel = New-Object System.Windows.Forms.Button
     $cancel.Text         = 'Cancel'
     $cancel.Size         = New-Object System.Drawing.Size(95, 32)
-    $cancel.Location     = New-Object System.Drawing.Point(219, 236)
+    $cancel.Location     = New-Object System.Drawing.Point(219, ($dlg.ClientSize.Height - 46))
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $dlg.Controls.Add($cancel)
 
@@ -958,7 +970,7 @@ function Install-Apps {
             }
             if ($sigStatus -ne 'Valid') {
                 if (-not $app.AllowUnsigned) { throw 'The installer is not validly signed, so it was not run' }
-                Write-Log "$($app.Name) is not signed with a trusted certificate; continuing because it came from its official GitHub release over HTTPS." Warn
+                Write-Log "$($app.Name) is not signed with a trusted certificate; continuing because it was downloaded from its official source over HTTPS." Warn
             }
 
             Write-Log "Installing $($app.Name) ..."
@@ -986,6 +998,20 @@ function Invoke-AppInstaller {
     $apps = Show-AppPicker
     if ($apps.Count -eq 0) { Write-Log 'Nothing selected.'; return }
     Install-Apps -Apps $apps
+}
+
+# Opens the PowerShell command history (PSReadLine) of the signed-in user in Notepad.
+function Open-PSHistory {
+    $relative = 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
+    $user = Get-TargetUser
+    $candidates = @((Join-Path $user.AppData $relative), (Join-Path $env:APPDATA $relative)) | Select-Object -Unique
+    $path = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $path) {
+        Write-Log "No PowerShell history file found ($($candidates[0]))." Warn
+        return
+    }
+    Write-Log "Opening $path"
+    Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$path`""
 }
 
 # ============================================================================
@@ -1035,9 +1061,17 @@ $Tools = @(
         Action  = { Show-DiskHealth }
     },
     @{
+        Group   = 'Tools'
+        Name    = 'PS History'
+        Small   = $true
+        Tip     = 'Opens the PowerShell command history (ConsoleHost_history.txt) in Notepad.'
+        Confirm = $null
+        Action  = { Open-PSHistory }
+    },
+    @{
         Group   = 'Install'
         Name    = 'Install Apps'
-        Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip and WinRAR.'
+        Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip, WinRAR and BleachBit.'
         Confirm = $null
         Action  = { Invoke-AppInstaller }
     },
@@ -1047,6 +1081,13 @@ $Tools = @(
         Tip     = 'Opens ninite.com in your browser.'
         Confirm = $null
         Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
+    },
+    @{
+        Group   = 'Web tools'
+        Name    = 'BentoPDF'
+        Tip     = 'Opens the BentoPDF tools in your browser.'
+        Confirm = $null
+        Action  = { Write-Log 'Opening https://www.bentopdf.com/#tools-header ...'; Open-Url 'https://www.bentopdf.com/#tools-header' }
     },
     @{
         Group   = 'External tools'
@@ -1167,9 +1208,15 @@ foreach ($tool in $Tools) {
 
     $btn = New-Object System.Windows.Forms.Button
     $btn.Text   = $tool.Name
-    $btn.Width  = 236
-    $btn.Height = 42
     $btn.Tag    = $tool
+    if ($tool.Small) {
+        $btn.Width  = 116
+        $btn.Height = 28
+        $btn.Font   = New-Object System.Drawing.Font('Segoe UI', 8.5)
+    } else {
+        $btn.Width  = 236
+        $btn.Height = 42
+    }
     $toolTip.SetToolTip($btn, $tool.Tip)
 
     $btn.Add_Click({
