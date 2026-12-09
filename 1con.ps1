@@ -1143,26 +1143,75 @@ function Get-FirefoxLanguage {
     return 'en-US'
 }
 
+# Shortcut = name (wildcard) of the Start menu shortcut to copy to the Desktop when asked.
 $AppCatalog = @(
-    @{ Name = 'Google Chrome';   Args = '';   Resolve = { @{ Url = 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'; File = 'googlechromestandaloneenterprise64.msi' } } },
-    @{ Name = 'Mozilla Firefox'; Args = '/S'; Resolve = { @{ Url = "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=$(Get-FirefoxLanguage)"; File = 'FirefoxSetup.exe' } } },
-    @{ Name = 'Notepad++';       Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'notepad-plus-plus/notepad-plus-plus' -Pattern '^npp\.[\d\.]+\.Installer\.x64\.exe$' } },
-    @{ Name = '7-Zip';           Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ip7z/7zip' -Pattern '^7z\d+-x64\.exe$' } },
-    @{ Name = 'WinRAR';          Args = '/S'; Resolve = { Get-WinRarLatest } },
-    @{ Name = 'BleachBit';       Args = '/S /allusers'; AllowUnsigned = $true; Resolve = { Get-BleachBitLatest } }
+    @{ Name = 'Google Chrome';   Args = '';   Shortcut = 'Google Chrome'; Resolve = { @{ Url = 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'; File = 'googlechromestandaloneenterprise64.msi' } } },
+    @{ Name = 'Mozilla Firefox'; Args = '/S'; Shortcut = 'Firefox'; Resolve = { @{ Url = "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=$(Get-FirefoxLanguage)"; File = 'FirefoxSetup.exe' } } },
+    @{ Name = 'Notepad++';       Args = '/S'; Shortcut = 'Notepad++'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'notepad-plus-plus/notepad-plus-plus' -Pattern '^npp\.[\d\.]+\.Installer\.x64\.exe$' } },
+    @{ Name = '7-Zip';           Args = '/S'; Shortcut = '7-Zip File Manager'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ip7z/7zip' -Pattern '^7z\d+-x64\.exe$' } },
+    @{ Name = 'WinRAR';          Args = '/S'; Shortcut = 'WinRAR'; Resolve = { Get-WinRarLatest } },
+    @{ Name = 'BleachBit';       Args = '/S /allusers'; Shortcut = 'BleachBit'; AllowUnsigned = $true; Resolve = { Get-BleachBitLatest } }
 )
 
-# Single tools, each installed from its own button in the INSTALL group
+# Single tools with their own button in INSTALL-DOWNLOAD.
+# DownloadResolve (optional) = file to save on the Desktop when "Install" is not ticked.
 $ToolCatalog = @{
-    CrystalDiskInfo = @{ Name = 'CrystalDiskInfo'; Args = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; AllowUnsigned = $true; Resolve = { Get-CrystalDiskInfoLatest } }
-    GSmartControl   = @{ Name = 'GSmartControl';   Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ashaduri/gsmartcontrol' -Pattern '^gsmartcontrol-[\d\.]+-win64\.exe$' } }
+    CrystalDiskInfo = @{ Name = 'CrystalDiskInfo'; Args = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; Shortcut = 'CrystalDiskInfo*'; AllowUnsigned = $true; Resolve = { Get-CrystalDiskInfoLatest } }
+    GSmartControl   = @{ Name = 'GSmartControl';   Args = '/S'; Shortcut = 'GSmartControl*'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ashaduri/gsmartcontrol' -Pattern '^gsmartcontrol-[\d\.]+-win64\.exe$' } }
     # Nmap (includes Zenmap): silent install (/S) is only allowed for Nmap OEM, so the wizard is shown
-    Zenmap          = @{ Name = 'Nmap + Zenmap';   Args = ''; Interactive = $true; Resolve = { Get-NmapLatest } }
+    Zenmap          = @{ Name = 'Nmap + Zenmap';   Args = ''; Shortcut = '*Zenmap*'; Interactive = $true; Resolve = { Get-NmapLatest } }
     # Must be validly signed by Famatech: fake Advanced IP Scanner sites are a common malware trick
-    # Remote desktop tools: the MSI packages install silently with msiexec /qn
-    RustDesk        = @{ Name = 'RustDesk';  Args = ''; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'rustdesk/rustdesk' -Pattern '^rustdesk-[\d\.]+-x86_64\.msi$' } }
-    HopToDesk       = @{ Name = 'HopToDesk'; Args = ''; AllowUnsigned = $true; Resolve = { @{ Url = 'https://dl.hoptodesk.com/hoptodesk.msi'; File = 'hoptodesk.msi' } } }
-    AdvIPScanner    = @{ Name = 'Advanced IP Scanner'; Args = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART'; Resolve = { Get-AdvancedIPScannerLatest } }
+    AdvIPScanner    = @{ Name = 'Advanced IP Scanner'; Args = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART'; Shortcut = 'Advanced IP Scanner*'; Resolve = { Get-AdvancedIPScannerLatest } }
+    # Remote desktop tools: the MSI packages install silently; the EXE runs without installing
+    RustDesk        = @{ Name = 'RustDesk';  Args = ''; Shortcut = 'RustDesk*'; AllowUnsigned = $true
+                         Resolve = { Get-GitHubLatestAsset -Repo 'rustdesk/rustdesk' -Pattern '^rustdesk-[\d\.]+-x86_64\.msi$' }
+                         DownloadResolve = { Get-GitHubLatestAsset -Repo 'rustdesk/rustdesk' -Pattern '^rustdesk-[\d\.]+-x86_64\.exe$' } }
+    HopToDesk       = @{ Name = 'HopToDesk'; Args = ''; Shortcut = 'HopToDesk*'; AllowUnsigned = $true
+                         Resolve = { @{ Url = 'https://dl.hoptodesk.com/hoptodesk.msi'; File = 'hoptodesk.msi' } }
+                         DownloadResolve = { @{ Url = 'https://dl.hoptodesk.com/HopToDesk64.exe'; File = 'HopToDesk.exe' } } }
+}
+
+# Copies the program's Start menu shortcut to the signed-in user's Desktop.
+function New-DesktopShortcut {
+    param([string]$Name, [string]$Pattern)
+    if (-not $Pattern) { return }
+    $user = Get-TargetUser
+    $publicDesktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+    $existing = @(Get-ChildItem -LiteralPath $user.Desktop, $publicDesktop -Filter '*.lnk' -ErrorAction SilentlyContinue |
+        Where-Object { $_.BaseName -like $Pattern })
+    if ($existing.Count -gt 0) {
+        Write-Log "Desktop shortcut for $Name already exists." OK
+        return
+    }
+    $menus = @(
+        (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'),
+        (Join-Path $user.AppData 'Microsoft\Windows\Start Menu\Programs'),
+        (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs')
+    ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique
+    $lnk = @(Get-ChildItem -LiteralPath $menus -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.BaseName -like $Pattern -and $_.BaseName -notlike 'Uninstall*' } |
+        Sort-Object { $_.BaseName.Length }) | Select-Object -First 1
+    if (-not $lnk) {
+        Write-Log "No Start menu shortcut found for $Name, so no desktop shortcut was created." Warn
+        return
+    }
+    Copy-Item -LiteralPath $lnk.FullName -Destination $user.Desktop -Force
+    Write-Log "Desktop shortcut created: $($lnk.BaseName)" OK
+}
+
+# Button action for single tools: download to the Desktop, or install (+ desktop shortcut)
+function Invoke-CatalogTool {
+    param([string]$Key, [bool]$Install)
+    $entry = $ToolCatalog[$Key]
+    if ($Install) {
+        Write-Log "Mode: install + desktop shortcut"
+        Install-Apps -Apps @($entry) -Shortcut
+    } else {
+        Write-Log "Mode: download to the Desktop (tick 'Install + shortcut' to install)"
+        $resolve = $entry.Resolve
+        if ($entry.DownloadResolve) { $resolve = $entry.DownloadResolve }
+        Save-ToDesktop -Name $entry.Name -Resolve $resolve
+    }
 }
 
 function Show-AppPicker {
@@ -1181,13 +1230,19 @@ function Show-AppPicker {
     $lbl.Size     = New-Object System.Drawing.Size(300, 40)
     $dlg.Controls.Add($lbl)
 
-    $dlg.ClientSize = New-Object System.Drawing.Size(330, (110 + 26 * $AppCatalog.Count))
+    $dlg.ClientSize = New-Object System.Drawing.Size(330, (140 + 26 * $AppCatalog.Count))
     $list = New-Object System.Windows.Forms.CheckedListBox
     $list.Location     = New-Object System.Drawing.Point(14, 56)
     $list.Size         = New-Object System.Drawing.Size(300, (10 + 26 * $AppCatalog.Count))
     $list.CheckOnClick = $true
     foreach ($app in $AppCatalog) { [void]$list.Items.Add($app.Name, $true) }
     $dlg.Controls.Add($list)
+
+    $shortcutBox = New-Object System.Windows.Forms.CheckBox
+    $shortcutBox.Text     = 'Create desktop shortcuts'
+    $shortcutBox.AutoSize = $true
+    $shortcutBox.Location = New-Object System.Drawing.Point(14, (66 + 26 * $AppCatalog.Count))
+    $dlg.Controls.Add($shortcutBox)
 
     $ok = New-Object System.Windows.Forms.Button
     $ok.Text         = 'Install'
@@ -1206,16 +1261,77 @@ function Show-AppPicker {
     $dlg.AcceptButton = $ok
     $dlg.CancelButton = $cancel
 
-    $selected = @()
+    $result = @{ Apps = @(); Shortcut = $false }
     if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
-        $selected = @(foreach ($i in $list.CheckedIndices) { $AppCatalog[$i] })
+        $result.Apps     = @(foreach ($i in $list.CheckedIndices) { $AppCatalog[$i] })
+        $result.Shortcut = $shortcutBox.Checked
     }
     $dlg.Dispose()
-    return ,$selected
+    return $result
+}
+
+# Downloads, checks and installs one app. Returns $true on success.
+# (Kept separate from the loop below: try/catch and continue inside loops trigger
+#  "Argument types do not match" in Windows PowerShell 5.1.)
+function Install-OneApp {
+    param($App, [string]$WorkDir, [bool]$Shortcut)
+    Write-Log "--- $($App.Name) ---"
+    try {
+        $info = & $App.Resolve
+        $file = Join-Path $WorkDir $info.File
+        $ver  = ''
+        if ($info.Version) { $ver = " $($info.Version)" }
+        Write-Log "Downloading $($App.Name)$ver ..."
+        Invoke-Download -Url $info.Url -OutFile $file
+
+        # Make sure we got an installer and not a web page (EXE starts with MZ, MSI with D0 CF)
+        if (-not (Test-InstallerFile $file)) {
+            # A download page with a meta refresh: follow its link once
+            $page = [IO.File]::ReadAllText($file)
+            $m = [regex]::Match($page, 'http-equiv="refresh"[^>]*url=([^"''>]+)', 'IgnoreCase')
+            if (-not $m.Success) { throw 'The download is not an installer (the site returned a web page)' }
+            $next = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value.Trim())
+            Write-Log 'The site returned a download page; following its link...'
+            Invoke-Download -Url $next -OutFile $file
+            if (-not (Test-InstallerFile $file)) { throw 'The download is not an installer (the site returned a web page)' }
+        }
+
+        $sigStatus = Test-FileSignature $file
+        if ($sigStatus -eq 'HashMismatch') {
+            throw 'The installer was modified after it was signed, so it was not run'
+        }
+        if ($sigStatus -ne 'Valid') {
+            if (-not $App.AllowUnsigned) { throw 'The installer is not validly signed, so it was not run' }
+            Write-Log "$($App.Name) is not signed with a trusted certificate; continuing because it was downloaded from its official source over HTTPS." Warn
+        }
+
+        if ($App.Interactive) {
+            # Installers that cannot be installed silently: show the normal setup wizard
+            Write-Log "Starting the $($App.Name) setup wizard. Complete it in its own window..." Warn
+            $rc = Invoke-Process -FilePath $file -Arguments $App.Args -TimeoutSec 3600 -Visible
+            if ($null -eq $rc) { throw 'The setup wizard was not finished within 1 hour' }
+            if (@(0, 1641, 3010) -notcontains $rc) { throw "Setup was cancelled or failed (exit code $rc)" }
+        } else {
+            Write-Log "Installing $($App.Name) ..."
+            if ($file -like '*.msi') {
+                $rc = Invoke-Process -FilePath 'msiexec.exe' -Arguments "/i `"$file`" /qn /norestart" -TimeoutSec 900
+            } else {
+                $rc = Invoke-Process -FilePath $file -Arguments $App.Args -TimeoutSec 900
+            }
+            if ($null -eq $rc) { throw 'The installer did not finish within 15 minutes' }
+            if (@(0, 1641, 3010) -notcontains $rc) { throw "The installer exited with code $rc" }
+        }
+        Write-Log "$($App.Name)$ver installed." OK
+        if ($Shortcut) { New-DesktopShortcut -Name $App.Name -Pattern $App.Shortcut }
+        return $true
+    } catch {
+        Write-Log "$($App.Name): $($_.Exception.Message)" Error
+        return $false
+    }
 }
 
 function Install-Apps {
-    param([array]$Apps)
+    param([array]$Apps, [switch]$Shortcut)
     if (-not [Environment]::Is64BitOperatingSystem) {
         Write-Log 'This installer supports 64-bit Windows only.' Error
         return
@@ -1223,64 +1339,11 @@ function Install-Apps {
     $work = Join-Path $env:TEMP '1con-installers'
     New-Item -ItemType Directory -Path $work -Force | Out-Null
 
-    $installed = New-Object System.Collections.Generic.List[string]
-    $failed    = New-Object System.Collections.Generic.List[string]
-
+    $installed = New-Object System.Collections.ArrayList
+    $failed    = New-Object System.Collections.ArrayList
     foreach ($app in $Apps) {
-        Write-Log "--- $($app.Name) ---"
-        try {
-            $info = & $app.Resolve
-            $file = Join-Path $work $info.File
-            $ver  = if ($info.Version) { " $($info.Version)" } else { '' }
-            Write-Log "Downloading $($app.Name)$ver ..."
-            Invoke-Download -Url $info.Url -OutFile $file
-
-            # Make sure we got an installer and not a web page (EXE starts with MZ, MSI with D0 CF)
-            if (-not (Test-InstallerFile $file)) {
-                # A download page with a meta refresh: follow its link once
-                $page = [IO.File]::ReadAllText($file)
-                $m = [regex]::Match($page, 'http-equiv="refresh"[^>]*url=([^"''>]+)', 'IgnoreCase')
-                if (-not $m.Success) { throw 'The download is not an installer (the site returned a web page)' }
-                $next = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value.Trim())
-                Write-Log 'The site returned a download page; following its link...'
-                Invoke-Download -Url $next -OutFile $file
-                if (-not (Test-InstallerFile $file)) { throw 'The download is not an installer (the site returned a web page)' }
-            }
-
-            $sigStatus = Test-FileSignature $file
-            if ($sigStatus -eq 'HashMismatch') {
-                throw 'The installer was modified after it was signed, so it was not run'
-            }
-            if ($sigStatus -ne 'Valid') {
-                if (-not $app.AllowUnsigned) { throw 'The installer is not validly signed, so it was not run' }
-                Write-Log "$($app.Name) is not signed with a trusted certificate; continuing because it was downloaded from its official source over HTTPS." Warn
-            }
-
-            if ($app.Interactive) {
-                # Installers that cannot be installed silently: show the normal setup wizard
-                Write-Log "Starting the $($app.Name) setup wizard. Complete it in its own window..." Warn
-                $rc = Invoke-Process -FilePath $file -Arguments $app.Args -TimeoutSec 3600 -Visible
-                if ($null -eq $rc) { throw 'The setup wizard was not finished within 1 hour' }
-                if (@(0, 1641, 3010) -notcontains $rc) { throw "Setup was cancelled or failed (exit code $rc)" }
-                Write-Log "$($app.Name)$ver installed." OK
-                $installed.Add($app.Name)
-                continue
-            }
-
-            Write-Log "Installing $($app.Name) ..."
-            if ($file -like '*.msi') {
-                $rc = Invoke-Process -FilePath 'msiexec.exe' -Arguments "/i `"$file`" /qn /norestart" -TimeoutSec 900
-            } else {
-                $rc = Invoke-Process -FilePath $file -Arguments $app.Args -TimeoutSec 900
-            }
-            if ($null -eq $rc) { throw 'The installer did not finish within 15 minutes' }
-            if (@(0, 1641, 3010) -notcontains $rc) { throw "The installer exited with code $rc" }
-            Write-Log "$($app.Name)$ver installed." OK
-            $installed.Add($app.Name)
-        } catch {
-            Write-Log "$($app.Name): $($_.Exception.Message)" Error
-            $failed.Add($app.Name)
-        }
+        $ok = Install-OneApp -App $app -WorkDir $work -Shortcut ([bool]$Shortcut)
+        if ($ok) { [void]$installed.Add($app.Name) } else { [void]$failed.Add($app.Name) }
     }
 
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
@@ -1289,9 +1352,9 @@ function Install-Apps {
 }
 
 function Invoke-AppInstaller {
-    $apps = Show-AppPicker
-    if ($apps.Count -eq 0) { Write-Log 'Nothing selected.'; return }
-    Install-Apps -Apps $apps
+    $choice = Show-AppPicker
+    if ($choice.Apps.Count -eq 0) { Write-Log 'Nothing selected.'; return }
+    Install-Apps -Apps $choice.Apps -Shortcut:$choice.Shortcut
 }
 
 # Opens the PowerShell command history (PSReadLine) of the signed-in user in Notepad.
@@ -1377,34 +1440,6 @@ $Tools = @(
     },
     @{
         Group   = 'Install-Download'
-        Name    = 'CrystalDiskInfo'
-        Tip     = 'Downloads and silently installs the latest CrystalDiskInfo (disk health / SMART).'
-        Confirm = $null
-        Action  = { Install-Apps -Apps @($ToolCatalog.CrystalDiskInfo) }
-    },
-    @{
-        Group   = 'Install-Download'
-        Name    = 'GSmartControl'
-        Tip     = 'Downloads and silently installs the latest GSmartControl (detailed SMART data and self-tests).'
-        Confirm = $null
-        Action  = { Install-Apps -Apps @($ToolCatalog.GSmartControl) }
-    },
-    @{
-        Group   = 'Install-Download'
-        Name    = 'Zenmap'
-        Tip     = 'Downloads the latest Nmap (includes Zenmap) and starts its setup wizard. Nmap does not allow silent install in the free version.'
-        Confirm = $null
-        Action  = { Install-Apps -Apps @($ToolCatalog.Zenmap) }
-    },
-    @{
-        Group   = 'Install-Download'
-        Name    = 'Adv. IP Scanner'
-        Tip     = 'Downloads and silently installs the latest Advanced IP Scanner from advanced-ip-scanner.com.'
-        Confirm = $null
-        Action  = { Install-Apps -Apps @($ToolCatalog.AdvIPScanner) }
-    },
-    @{
-        Group   = 'Install-Download'
         Name    = 'OCCT'
         Tip     = 'Opens the OCCT download page. The free Personal edition may not be used in a business environment.'
         Confirm = $null
@@ -1416,17 +1451,51 @@ $Tools = @(
     },
     @{
         Group   = 'Install-Download'
-        Name    = 'RustDesk'
-        Tip     = 'Downloads and silently installs the latest RustDesk (64-bit MSI) from its official GitHub.'
+        Name    = 'CrystalDiskInfo'
+        Tip     = 'Downloads the latest CrystalDiskInfo to the Desktop. Tick the box to install it silently and add a desktop shortcut.'
+        Option  = $true
         Confirm = $null
-        Action  = { Install-Apps -Apps @($ToolCatalog.RustDesk) }
+        Action  = { param($t) Invoke-CatalogTool -Key 'CrystalDiskInfo' -Install $t.CheckBox.Checked }
+    },
+    @{
+        Group   = 'Install-Download'
+        Name    = 'GSmartControl'
+        Tip     = 'Downloads the latest GSmartControl to the Desktop. Tick the box to install it silently and add a desktop shortcut.'
+        Option  = $true
+        Confirm = $null
+        Action  = { param($t) Invoke-CatalogTool -Key 'GSmartControl' -Install $t.CheckBox.Checked }
+    },
+    @{
+        Group   = 'Install-Download'
+        Name    = 'Zenmap'
+        Tip     = 'Downloads the latest Nmap (includes Zenmap) to the Desktop. Tick the box to run its setup wizard (Nmap does not allow silent install) and add a desktop shortcut.'
+        Option  = $true
+        Confirm = $null
+        Action  = { param($t) Invoke-CatalogTool -Key 'Zenmap' -Install $t.CheckBox.Checked }
+    },
+    @{
+        Group   = 'Install-Download'
+        Name    = 'Adv. IP Scanner'
+        Tip     = 'Downloads the latest Advanced IP Scanner to the Desktop. Tick the box to install it silently and add a desktop shortcut.'
+        Option  = $true
+        Confirm = $null
+        Action  = { param($t) Invoke-CatalogTool -Key 'AdvIPScanner' -Install $t.CheckBox.Checked }
+    },
+    @{
+        Group   = 'Install-Download'
+        Name    = 'RustDesk'
+        Tip     = 'Downloads the latest RustDesk (64-bit, runs without installing) to the Desktop. Tick the box to install it silently (MSI) and add a desktop shortcut.'
+        Option  = $true
+        Confirm = $null
+        Action  = { param($t) Invoke-CatalogTool -Key 'RustDesk' -Install $t.CheckBox.Checked }
     },
     @{
         Group   = 'Install-Download'
         Name    = 'HopToDesk'
-        Tip     = 'Downloads and silently installs the latest HopToDesk (MSI) from hoptodesk.com.'
+        Tip     = 'Downloads the latest HopToDesk (64-bit, runs without installing) to the Desktop. Tick the box to install it silently (MSI) and add a desktop shortcut.'
+        Option  = $true
         Confirm = $null
-        Action  = { Install-Apps -Apps @($ToolCatalog.HopToDesk) }
+        Action  = { param($t) Invoke-CatalogTool -Key 'HopToDesk' -Install $t.CheckBox.Checked }
     },
     @{
         Group   = 'Tools'
@@ -1586,7 +1655,7 @@ foreach ($tool in $Tools) {
         $form.UseWaitCursor = $true
         Write-Log "===== $($t.Name) ====="
         try {
-            & $t.Action
+            & $t.Action $t
             Write-Log "Done: $($t.Name)" OK
         } catch {
             Write-Log "Error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber): $("$($_.InvocationInfo.Line)".Trim()))" Error
@@ -1595,8 +1664,22 @@ foreach ($tool in $Tools) {
             $form.UseWaitCursor = $false
         }
     })
+    if ($tool.Option) { $panel.SetFlowBreak($lastControl, $true) }   # tools with an option get their own row
     $panel.Controls.Add($btn)
     $lastControl = $btn
+
+    if ($tool.Option) {
+        $chk = New-Object System.Windows.Forms.CheckBox
+        $chk.Text     = 'Install + shortcut'
+        $chk.AutoSize = $true
+        $chk.Font     = New-Object System.Drawing.Font('Segoe UI', 8.5)
+        $chk.Margin   = New-Object System.Windows.Forms.Padding(6, 8, 3, 3)
+        $toolTip.SetToolTip($chk, 'Unticked: only download to the Desktop. Ticked: install silently and create a desktop shortcut.')
+        $panel.Controls.Add($chk)
+        $panel.SetFlowBreak($chk, $true)
+        $tool.CheckBox = $chk
+        $lastControl = $chk
+    }
 }
 
 # Order matters: add the Fill control first, then the docked edges
