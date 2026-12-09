@@ -34,6 +34,16 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+
+# Win32 calls used to hide the PowerShell window while the toolkit is open
+if (-not ('OneCon.Win32' -as [type])) {
+    Add-Type -Namespace OneCon -Name Win32 -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+[DllImport("user32.dll")]   public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")]   public static extern bool IsWindowVisible(IntPtr hWnd);
+[DllImport("user32.dll")]   public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+'@
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # ============================================================================
@@ -530,12 +540,30 @@ foreach ($tool in $Tools) {
 $form.Controls.Add($LogBox)
 $form.Controls.Add($panel)
 
+# The PowerShell window behind the toolkit. In Windows Terminal, GetConsoleWindow
+# returns a hidden helper window, so we take its owner (the real terminal window).
+$ConsoleWindow = [OneCon.Win32]::GetConsoleWindow()
+if ($ConsoleWindow -ne [IntPtr]::Zero) {
+    $root = [OneCon.Win32]::GetAncestor($ConsoleWindow, 3)   # GA_ROOTOWNER
+    if ($root -ne [IntPtr]::Zero) { $ConsoleWindow = $root }
+}
+$ConsoleState = @{ Hidden = $false }
+
 $form.Add_Shown({
+    if ($ConsoleWindow -ne [IntPtr]::Zero -and [OneCon.Win32]::IsWindowVisible($ConsoleWindow)) {
+        [void][OneCon.Win32]::ShowWindow($ConsoleWindow, 0)   # SW_HIDE
+        $ConsoleState.Hidden = $true
+    }
     $form.Activate()
     Write-Log "$AppTitle ready. Pick a tool on the left."
 })
 
-[void]$form.ShowDialog()
-$form.Dispose()
+try {
+    [void]$form.ShowDialog()
+} finally {
+    # Always bring the PowerShell window back, even if something went wrong
+    if ($ConsoleState.Hidden) { [void][OneCon.Win32]::ShowWindow($ConsoleWindow, 5) }   # SW_SHOW
+    $form.Dispose()
+}
 
 }
