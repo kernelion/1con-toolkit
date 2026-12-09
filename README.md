@@ -36,8 +36,8 @@ Each script opens in its own PowerShell window:
 - **Adv. IP Scanner**: downloads and silently installs the latest Advanced IP Scanner
   (only if validly signed).
 - **OCCT**: opens the OCCT download page (the free Personal edition is for personal use only).
-- **RustDesk**: downloads the latest RustDesk (64-bit) to the Desktop.
-- **HopToDesk**: downloads the latest HopToDesk (64-bit) to the Desktop.
+- **RustDesk**: downloads and silently installs the latest RustDesk (64-bit MSI).
+- **HopToDesk**: downloads and silently installs the latest HopToDesk (MSI).
 
 ### Tools
 

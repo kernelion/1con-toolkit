@@ -1159,6 +1159,9 @@ $ToolCatalog = @{
     # Nmap (includes Zenmap): silent install (/S) is only allowed for Nmap OEM, so the wizard is shown
     Zenmap          = @{ Name = 'Nmap + Zenmap';   Args = ''; Interactive = $true; Resolve = { Get-NmapLatest } }
     # Must be validly signed by Famatech: fake Advanced IP Scanner sites are a common malware trick
+    # Remote desktop tools: the MSI packages install silently with msiexec /qn
+    RustDesk        = @{ Name = 'RustDesk';  Args = ''; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'rustdesk/rustdesk' -Pattern '^rustdesk-[\d\.]+-x86_64\.msi$' } }
+    HopToDesk       = @{ Name = 'HopToDesk'; Args = ''; AllowUnsigned = $true; Resolve = { @{ Url = 'https://dl.hoptodesk.com/hoptodesk.msi'; File = 'hoptodesk.msi' } } }
     AdvIPScanner    = @{ Name = 'Advanced IP Scanner'; Args = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART'; Resolve = { Get-AdvancedIPScannerLatest } }
 }
 
@@ -1414,16 +1417,16 @@ $Tools = @(
     @{
         Group   = 'Install-Download'
         Name    = 'RustDesk'
-        Tip     = 'Downloads the latest RustDesk (64-bit) from its official GitHub to the Desktop.'
+        Tip     = 'Downloads and silently installs the latest RustDesk (64-bit MSI) from its official GitHub.'
         Confirm = $null
-        Action  = { Save-ToDesktop -Name 'RustDesk' -Resolve { Get-GitHubLatestAsset -Repo 'rustdesk/rustdesk' -Pattern '^rustdesk-[\d\.]+-x86_64\.exe$' } }
+        Action  = { Install-Apps -Apps @($ToolCatalog.RustDesk) }
     },
     @{
         Group   = 'Install-Download'
         Name    = 'HopToDesk'
-        Tip     = 'Downloads the latest HopToDesk (64-bit) from hoptodesk.com to the Desktop.'
+        Tip     = 'Downloads and silently installs the latest HopToDesk (MSI) from hoptodesk.com.'
         Confirm = $null
-        Action  = { Save-ToDesktop -Name 'HopToDesk' -Resolve { @{ Url = 'https://dl.hoptodesk.com/HopToDesk64.exe'; File = 'HopToDesk.exe' } } }
+        Action  = { Install-Apps -Apps @($ToolCatalog.HopToDesk) }
     },
     @{
         Group   = 'Tools'
