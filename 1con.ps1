@@ -1207,7 +1207,7 @@ function Invoke-CatalogTool {
         Write-Log "Mode: install + desktop shortcut"
         Install-Apps -Apps @($entry) -Shortcut
     } else {
-        Write-Log "Mode: download to the Desktop (tick 'Install + shortcut' to install)"
+        Write-Log "Mode: download to the Desktop (tick 'Install' to install)"
         $resolve = $entry.Resolve
         if ($entry.DownloadResolve) { $resolve = $entry.DownloadResolve }
         Save-ToDesktop -Name $entry.Name -Resolve $resolve
@@ -1452,7 +1452,7 @@ $Tools = @(
     @{
         Group   = 'Install-Download'
         Name    = 'CrystalDiskInfo'
-        Tip     = 'Downloads the latest CrystalDiskInfo to the Desktop. Tick the box to install it silently and add a desktop shortcut.'
+        Tip     = 'Downloads the latest CrystalDiskInfo to the Desktop. Tick Install to install it silently and add a desktop shortcut.'
         Option  = $true
         Confirm = $null
         Action  = { param($t) Invoke-CatalogTool -Key 'CrystalDiskInfo' -Install $t.CheckBox.Checked }
@@ -1460,7 +1460,7 @@ $Tools = @(
     @{
         Group   = 'Install-Download'
         Name    = 'GSmartControl'
-        Tip     = 'Downloads the latest GSmartControl to the Desktop. Tick the box to install it silently and add a desktop shortcut.'
+        Tip     = 'Downloads the latest GSmartControl to the Desktop. Tick Install to install it silently and add a desktop shortcut.'
         Option  = $true
         Confirm = $null
         Action  = { param($t) Invoke-CatalogTool -Key 'GSmartControl' -Install $t.CheckBox.Checked }
@@ -1476,7 +1476,7 @@ $Tools = @(
     @{
         Group   = 'Install-Download'
         Name    = 'Adv. IP Scanner'
-        Tip     = 'Downloads the latest Advanced IP Scanner to the Desktop. Tick the box to install it silently and add a desktop shortcut.'
+        Tip     = 'Downloads the latest Advanced IP Scanner to the Desktop. Tick Install to install it silently and add a desktop shortcut.'
         Option  = $true
         Confirm = $null
         Action  = { param($t) Invoke-CatalogTool -Key 'AdvIPScanner' -Install $t.CheckBox.Checked }
@@ -1484,7 +1484,7 @@ $Tools = @(
     @{
         Group   = 'Install-Download'
         Name    = 'RustDesk'
-        Tip     = 'Downloads the latest RustDesk (64-bit, runs without installing) to the Desktop. Tick the box to install it silently (MSI) and add a desktop shortcut.'
+        Tip     = 'Downloads the latest RustDesk (64-bit, runs without installing) to the Desktop. Tick Install to install it silently (MSI) and add a desktop shortcut.'
         Option  = $true
         Confirm = $null
         Action  = { param($t) Invoke-CatalogTool -Key 'RustDesk' -Install $t.CheckBox.Checked }
@@ -1492,7 +1492,7 @@ $Tools = @(
     @{
         Group   = 'Install-Download'
         Name    = 'HopToDesk'
-        Tip     = 'Downloads the latest HopToDesk (64-bit, runs without installing) to the Desktop. Tick the box to install it silently (MSI) and add a desktop shortcut.'
+        Tip     = 'Downloads the latest HopToDesk (64-bit, runs without installing) to the Desktop. Tick Install to install it silently (MSI) and add a desktop shortcut.'
         Option  = $true
         Confirm = $null
         Action  = { param($t) Invoke-CatalogTool -Key 'HopToDesk' -Install $t.CheckBox.Checked }
@@ -1542,7 +1542,7 @@ $Tools = @(
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text          = $AppTitle
-$form.Size          = New-Object System.Drawing.Size(900, 700)
+$form.Size          = New-Object System.Drawing.Size(960, 720)
 $form.MinimumSize   = New-Object System.Drawing.Size(700, 480)
 $form.StartPosition = 'CenterScreen'
 $form.Font          = New-Object System.Drawing.Font('Segoe UI', 10)
@@ -1559,7 +1559,7 @@ $LogBox.ForeColor  = [System.Drawing.Color]::Gainsboro
 # Left side: buttons on top, footer (public IP + "Powered by 1Con") at the bottom
 $leftSide = New-Object System.Windows.Forms.Panel
 $leftSide.Dock  = 'Left'
-$leftSide.Width = 270
+$leftSide.Width = 320   # room for two buttons per row plus the scrollbar
 
 $panel = New-Object System.Windows.Forms.FlowLayoutPanel
 $panel.Dock          = 'Fill'
@@ -1670,11 +1670,11 @@ foreach ($tool in $Tools) {
 
     if ($tool.Option) {
         $chk = New-Object System.Windows.Forms.CheckBox
-        $chk.Text     = 'Install + shortcut'
+        $chk.Text     = 'Install'
         $chk.AutoSize = $true
         $chk.Font     = New-Object System.Drawing.Font('Segoe UI', 8.5)
         $chk.Margin   = New-Object System.Windows.Forms.Padding(6, 8, 3, 3)
-        $toolTip.SetToolTip($chk, 'Unticked: only download to the Desktop. Ticked: install silently and create a desktop shortcut.')
+        $toolTip.SetToolTip($chk, 'Unticked: only download to the Desktop. Ticked: install and create a desktop shortcut.')
         $panel.Controls.Add($chk)
         $panel.SetFlowBreak($chk, $true)
         $tool.CheckBox = $chk

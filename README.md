@@ -31,7 +31,7 @@ Each script opens in its own PowerShell window:
   ones you don't want, and choose whether to create desktop shortcuts.
 - **OCCT**: opens the OCCT download page (the free Personal edition is for personal use only).
 
-Each of the following has an **Install + shortcut** checkbox next to its button.
+Each of the following has an **Install** checkbox next to its button.
 Unticked, the button only downloads the latest version to the Desktop. Ticked, it installs
 it silently and creates a desktop shortcut.
 
