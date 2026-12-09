@@ -891,6 +891,17 @@ function Get-BleachBitLatest {
     return @{ Url = "https://download.bleachbit.org/BleachBit-$v-setup.exe"; File = "BleachBit-$v-setup.exe"; Version = $v }
 }
 
+function Get-CrystalDiskInfoLatest {
+    # crystalmark.info points to the current installer on SourceForge
+    $html = Get-WebString -Url 'https://crystalmark.info/redirect.php?product=CrystalDiskInfoInstaller'
+    $m = [regex]::Match($html, 'sourceforge\.net/projects/crystaldiskinfo/files/([^/"]+)/(CrystalDiskInfo[\w\.]*\.exe)')
+    if (-not $m.Success) { throw 'Could not find the CrystalDiskInfo installer on crystalmark.info' }
+    $ver  = $m.Groups[1].Value
+    $file = $m.Groups[2].Value
+    # downloads.sourceforge.net redirects straight to a mirror (no "your download will start" page)
+    return @{ Url = "https://downloads.sourceforge.net/project/crystaldiskinfo/$ver/$file"; File = $file; Version = $ver }
+}
+
 function Get-FirefoxLanguage {
     $culture = (Get-UICulture).Name
     if ($culture -eq 'en-GB') { return 'en-GB' }
@@ -908,6 +919,12 @@ $AppCatalog = @(
     @{ Name = 'WinRAR';          Args = '/S'; Resolve = { Get-WinRarLatest } },
     @{ Name = 'BleachBit';       Args = '/S /allusers'; AllowUnsigned = $true; Resolve = { Get-BleachBitLatest } }
 )
+
+# Disk tools, each installed from its own button in the INSTALL group
+$DiskToolCatalog = @{
+    CrystalDiskInfo = @{ Name = 'CrystalDiskInfo'; Args = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; AllowUnsigned = $true; Resolve = { Get-CrystalDiskInfoLatest } }
+    GSmartControl   = @{ Name = 'GSmartControl';   Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ashaduri/gsmartcontrol' -Pattern '^gsmartcontrol-[\d\.]+-win64\.exe$' } }
+}
 
 function Show-AppPicker {
     $dlg = New-Object System.Windows.Forms.Form
@@ -978,6 +995,14 @@ function Install-Apps {
             $ver  = if ($info.Version) { " $($info.Version)" } else { '' }
             Write-Log "Downloading $($app.Name)$ver ..."
             Invoke-Download -Url $info.Url -OutFile $file
+
+            # Make sure we got an installer and not a web page (EXE starts with MZ, MSI with D0 CF)
+            $head = New-Object byte[] 2
+            $fs = [IO.File]::OpenRead($file)
+            try { [void]$fs.Read($head, 0, 2) } finally { $fs.Close() }
+            $isExe = ($head[0] -eq 0x4D) -and ($head[1] -eq 0x5A)
+            $isMsi = ($head[0] -eq 0xD0) -and ($head[1] -eq 0xCF)
+            if (-not ($isExe -or $isMsi)) { throw 'The download is not an installer (the site returned a web page)' }
 
             $sigStatus = Test-FileSignature $file
             if ($sigStatus -eq 'HashMismatch') {
@@ -1095,6 +1120,31 @@ $Tools = @(
         Tip     = 'Opens ninite.com in your browser.'
         Confirm = $null
         Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'CrystalDiskInfo'
+        Tip     = 'Downloads and silently installs the latest CrystalDiskInfo (disk health / SMART).'
+        Confirm = $null
+        Action  = { Install-Apps -Apps @($DiskToolCatalog.CrystalDiskInfo) }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'GSmartControl'
+        Tip     = 'Downloads and silently installs the latest GSmartControl (detailed SMART data and self-tests).'
+        Confirm = $null
+        Action  = { Install-Apps -Apps @($DiskToolCatalog.GSmartControl) }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'OCCT'
+        Tip     = 'Opens the OCCT download page. The free Personal edition may not be used in a business environment.'
+        Confirm = $null
+        Action  = {
+            Write-Log 'Opening https://www.ocbase.com/download ...'
+            Write-Log 'Note: OCCT Personal is free for personal use only; business use needs a Pro/Enterprise license.' Warn
+            Open-Url 'https://www.ocbase.com/download'
+        }
     },
     @{
         Group   = 'Tools'

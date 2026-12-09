@@ -29,6 +29,9 @@ Each script opens in its own PowerShell window:
   Firefox, Notepad++, 7-Zip, WinRAR and BleachBit (Ninite-style). You can untick the
   ones you don't want. Installers are checked for a valid digital signature before running.
 - **Open Ninite**: opens ninite.com in the browser.
+- **CrystalDiskInfo**: downloads and silently installs the latest CrystalDiskInfo.
+- **GSmartControl**: downloads and silently installs the latest GSmartControl.
+- **OCCT**: opens the OCCT download page (the free Personal edition is for personal use only).
 
 ### Tools
 
