@@ -14,6 +14,10 @@ $HomeUrl    = 'https://1con.eu'
 $UserAgent  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) 1conToolkit'
 $Deg        = [char]0x00B0
 
+# Branding (taken from 1con.eu: --oc-red, site logo and favicon)
+$LogoUrl   = 'https://1con.eu/wp-content/uploads/2021/12/1con_2019_red_320x132.png'
+$IconUrl    = 'https://1con.eu/wp-content/uploads/2021/12/1con_favicon_red_white.png'
+
 # ============================================================================
 #  STARTUP CHECKS
 # ============================================================================
@@ -37,6 +41,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+$BrandRed = [System.Drawing.Color]::FromArgb(0xE8, 0x00, 0x00)   # 1con.eu red (#e80000)
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # Win32 calls used to hide the PowerShell window while the toolkit is open
@@ -112,6 +117,40 @@ function Get-WebString {
         if ($task.IsFaulted) { throw $task.Exception.InnerException }
         return $task.Result
     } finally { $wc.Dispose() }
+}
+
+# Downloads raw bytes (e.g. an image) without freezing the window.
+function Get-WebBytes {
+    param([string]$Url, [int]$TimeoutSec = 8)
+    $wc = New-WebClient
+    try {
+        $task = $wc.DownloadDataTaskAsync([Uri]$Url)
+        if (-not (Wait-Until -Condition { $task.IsCompleted } -TimeoutSec $TimeoutSec)) {
+            $wc.CancelAsync()
+            throw "Timed out while contacting $Url"
+        }
+        if ($task.IsFaulted) { throw $task.Exception.InnerException }
+        return ,$task.Result
+    } finally { $wc.Dispose() }
+}
+
+# Returns an image from the web, cached in %TEMP% so it still shows when offline.
+function Get-BrandImage {
+    param([string]$Url, [string]$CacheName)
+    $cache = Join-Path $env:TEMP $CacheName
+    $bytes = $null
+    try {
+        $bytes = Get-WebBytes -Url $Url
+        [IO.File]::WriteAllBytes($cache, $bytes)
+    } catch {
+        if (Test-Path -LiteralPath $cache) { $bytes = [IO.File]::ReadAllBytes($cache) }
+    }
+    if (-not $bytes -or $bytes.Length -eq 0) { return $null }
+    try {
+        # The stream must stay open for the lifetime of a GDI+ image
+        $ms = New-Object System.IO.MemoryStream(, $bytes)
+        return [System.Drawing.Image]::FromStream($ms)
+    } catch { return $null }
 }
 
 # Downloads a file without freezing the window.
@@ -1078,13 +1117,30 @@ $PublicIpLabel.ForeColor = [System.Drawing.Color]::DimGray
 $footer.Controls.Add($PublicIpLabel)
 
 $poweredBy = New-Object System.Windows.Forms.LinkLabel
-$poweredBy.Text     = 'Powered by 1Con'
-$poweredBy.AutoSize = $true
-$poweredBy.Location = New-Object System.Drawing.Point(15, 30)
-$poweredBy.Font     = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
-$poweredBy.LinkArea = New-Object System.Windows.Forms.LinkArea(0, $poweredBy.Text.Length)
+$poweredBy.Text             = 'Powered by 1con'
+$poweredBy.AutoSize         = $true
+$poweredBy.Location         = New-Object System.Drawing.Point(15, 30)
+$poweredBy.Font             = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+$poweredBy.LinkArea         = New-Object System.Windows.Forms.LinkArea(0, $poweredBy.Text.Length)
+$poweredBy.LinkBehavior     = [System.Windows.Forms.LinkBehavior]::NeverUnderline
+$poweredBy.LinkColor        = $BrandRed
+$poweredBy.ActiveLinkColor  = $BrandRed
+$poweredBy.VisitedLinkColor = $BrandRed
+$poweredBy.Cursor           = [System.Windows.Forms.Cursors]::Hand
 $poweredBy.Add_LinkClicked({ Open-Url $HomeUrl })
 $footer.Controls.Add($poweredBy)
+
+# Small logo above the title; it stays hidden until the image has loaded
+$logo = New-Object System.Windows.Forms.PictureBox
+$logo.Size     = New-Object System.Drawing.Size(73, 30)
+$logo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
+$logo.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 3, 6)
+$logo.Visible  = $false
+$logo.Cursor   = [System.Windows.Forms.Cursors]::Hand
+$logo.Add_Click({ Open-Url $HomeUrl })
+$toolTipLogo = New-Object System.Windows.Forms.ToolTip
+$toolTipLogo.SetToolTip($logo, $HomeUrl)
+$panel.Controls.Add($logo)
 
 $header = New-Object System.Windows.Forms.Label
 $header.Text     = $AppTitle
@@ -1164,6 +1220,15 @@ $form.Add_Shown({
     }
     $form.Activate()
     Write-Log "$AppTitle ready. Pick a tool on the left."
+
+    # Branding: logo above the title and the 1con icon on the window
+    $img = Get-BrandImage -Url $LogoUrl -CacheName '1con-logo.png'
+    if ($img) { $logo.Image = $img; $logo.Visible = $true }
+    $iconImg = Get-BrandImage -Url $IconUrl -CacheName '1con-icon.png'
+    if ($iconImg) {
+        try { $form.Icon = [System.Drawing.Icon]::FromHandle((New-Object System.Drawing.Bitmap($iconImg, 32, 32)).GetHicon()) } catch {}
+    }
+
     Update-PublicIPLabel (Get-PublicIP)
 })
 
