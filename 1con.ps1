@@ -88,8 +88,9 @@ function Wait-Until {
 }
 
 function Invoke-Process {
-    param([string]$FilePath, [string]$Arguments, [int]$TimeoutSec = 120)
+    param([string]$FilePath, [string]$Arguments, [int]$TimeoutSec = 120, [switch]$Visible)
     $startArgs = @{ FilePath = $FilePath; PassThru = $true; WindowStyle = 'Hidden' }
+    if ($Visible) { $startArgs.WindowStyle = 'Normal' }
     if ($Arguments) { $startArgs.ArgumentList = $Arguments }
     $p = Start-Process @startArgs
     $null = Wait-Until -Condition { $p.HasExited } -TimeoutSec $TimeoutSec
@@ -902,6 +903,22 @@ function Get-CrystalDiskInfoLatest {
     return @{ Url = "https://downloads.sourceforge.net/project/crystaldiskinfo/$ver/$file"; File = $file; Version = $ver }
 }
 
+function Get-NmapLatest {
+    $html = Get-WebString -Url 'https://nmap.org/download.html'
+    # The first match on the page is the latest stable self-installer
+    $m = [regex]::Match($html, 'nmap-(\d+\.\d+)-setup\.exe')
+    if (-not $m.Success) { throw 'Could not find the Nmap installer on nmap.org' }
+    $v = $m.Groups[1].Value
+    return @{ Url = "https://nmap.org/dist/nmap-$v-setup.exe"; File = "nmap-$v-setup.exe"; Version = $v }
+}
+
+function Get-AdvancedIPScannerLatest {
+    $html = Get-WebString -Url 'https://www.advanced-ip-scanner.com/download/'
+    $m = [regex]::Match($html, 'https://download\.advanced-ip-scanner\.com/download/files/(Advanced_IP_Scanner_([\d\.]+)\.exe)')
+    if (-not $m.Success) { throw 'Could not find the Advanced IP Scanner installer on advanced-ip-scanner.com' }
+    return @{ Url = $m.Value; File = $m.Groups[1].Value; Version = $m.Groups[2].Value }
+}
+
 function Get-FirefoxLanguage {
     $culture = (Get-UICulture).Name
     if ($culture -eq 'en-GB') { return 'en-GB' }
@@ -920,10 +937,14 @@ $AppCatalog = @(
     @{ Name = 'BleachBit';       Args = '/S /allusers'; AllowUnsigned = $true; Resolve = { Get-BleachBitLatest } }
 )
 
-# Disk tools, each installed from its own button in the INSTALL group
-$DiskToolCatalog = @{
+# Single tools, each installed from its own button in the INSTALL group
+$ToolCatalog = @{
     CrystalDiskInfo = @{ Name = 'CrystalDiskInfo'; Args = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; AllowUnsigned = $true; Resolve = { Get-CrystalDiskInfoLatest } }
     GSmartControl   = @{ Name = 'GSmartControl';   Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ashaduri/gsmartcontrol' -Pattern '^gsmartcontrol-[\d\.]+-win64\.exe$' } }
+    # Nmap (includes Zenmap): silent install (/S) is only allowed for Nmap OEM, so the wizard is shown
+    Zenmap          = @{ Name = 'Nmap + Zenmap';   Args = ''; Interactive = $true; Resolve = { Get-NmapLatest } }
+    # Must be validly signed by Famatech: fake Advanced IP Scanner sites are a common malware trick
+    AdvIPScanner    = @{ Name = 'Advanced IP Scanner'; Args = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART'; Resolve = { Get-AdvancedIPScannerLatest } }
 }
 
 function Show-AppPicker {
@@ -1011,6 +1032,17 @@ function Install-Apps {
             if ($sigStatus -ne 'Valid') {
                 if (-not $app.AllowUnsigned) { throw 'The installer is not validly signed, so it was not run' }
                 Write-Log "$($app.Name) is not signed with a trusted certificate; continuing because it was downloaded from its official source over HTTPS." Warn
+            }
+
+            if ($app.Interactive) {
+                # Installers that cannot be installed silently: show the normal setup wizard
+                Write-Log "Starting the $($app.Name) setup wizard. Complete it in its own window..." Warn
+                $rc = Invoke-Process -FilePath $file -Arguments $app.Args -TimeoutSec 3600 -Visible
+                if ($null -eq $rc) { throw 'The setup wizard was not finished within 1 hour' }
+                if (@(0, 1641, 3010) -notcontains $rc) { throw "Setup was cancelled or failed (exit code $rc)" }
+                Write-Log "$($app.Name)$ver installed." OK
+                $installed.Add($app.Name)
+                continue
             }
 
             Write-Log "Installing $($app.Name) ..."
@@ -1126,14 +1158,28 @@ $Tools = @(
         Name    = 'CrystalDiskInfo'
         Tip     = 'Downloads and silently installs the latest CrystalDiskInfo (disk health / SMART).'
         Confirm = $null
-        Action  = { Install-Apps -Apps @($DiskToolCatalog.CrystalDiskInfo) }
+        Action  = { Install-Apps -Apps @($ToolCatalog.CrystalDiskInfo) }
     },
     @{
         Group   = 'Install'
         Name    = 'GSmartControl'
         Tip     = 'Downloads and silently installs the latest GSmartControl (detailed SMART data and self-tests).'
         Confirm = $null
-        Action  = { Install-Apps -Apps @($DiskToolCatalog.GSmartControl) }
+        Action  = { Install-Apps -Apps @($ToolCatalog.GSmartControl) }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'Zenmap'
+        Tip     = 'Downloads the latest Nmap (includes Zenmap) and starts its setup wizard. Nmap does not allow silent install in the free version.'
+        Confirm = $null
+        Action  = { Install-Apps -Apps @($ToolCatalog.Zenmap) }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'Adv. IP Scanner'
+        Tip     = 'Downloads and silently installs the latest Advanced IP Scanner from advanced-ip-scanner.com.'
+        Confirm = $null
+        Action  = { Install-Apps -Apps @($ToolCatalog.AdvIPScanner) }
     },
     @{
         Group   = 'Install'
@@ -1173,6 +1219,13 @@ $Tools = @(
         Tip     = 'Opens the PowerShell command history (ConsoleHost_history.txt) in Notepad.'
         Confirm = $null
         Action  = { Open-PSHistory }
+    },
+    @{
+        Group   = 'Tools'
+        Name    = 'Network Adapters'
+        Tip     = 'Opens Network Connections (ncpa.cpl).'
+        Confirm = $null
+        Action  = { Write-Log 'Opening ncpa.cpl ...'; Start-Process -FilePath 'control.exe' -ArgumentList 'ncpa.cpl' }
     }
 )
 

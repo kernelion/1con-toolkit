@@ -31,6 +31,10 @@ Each script opens in its own PowerShell window:
 - **Open Ninite**: opens ninite.com in the browser.
 - **CrystalDiskInfo**: downloads and silently installs the latest CrystalDiskInfo.
 - **GSmartControl**: downloads and silently installs the latest GSmartControl.
+- **Zenmap**: downloads the latest Nmap (includes Zenmap) and starts its setup wizard
+  (the free Nmap does not allow silent install).
+- **Adv. IP Scanner**: downloads and silently installs the latest Advanced IP Scanner
+  (only if validly signed).
 - **OCCT**: opens the OCCT download page (the free Personal edition is for personal use only).
 
 ### Tools
@@ -44,6 +48,7 @@ Each script opens in its own PowerShell window:
   user's Desktop.
 - **PS History**: opens the PowerShell command history
   (`%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`) in Notepad.
+- **Network Adapters**: opens Network Connections (`ncpa.cpl`).
 
 ## Adding a tool
 
