@@ -8,8 +8,11 @@
 
 & {
 
-$ScriptUrl = 'https://get.1con.eu'
-$AppTitle  = '1con Toolkit'
+$ScriptUrl  = 'https://get.1con.eu'
+$AppTitle   = '1con Toolkit'
+$HomeUrl    = 'https://1con.eu'
+$UserAgent  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) 1conToolkit'
+$Deg        = [char]0x00B0
 
 # ============================================================================
 #  STARTUP CHECKS
@@ -34,6 +37,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # Win32 calls used to hide the PowerShell window while the toolkit is open
 if (-not ('OneCon.Win32' -as [type])) {
@@ -44,7 +48,6 @@ if (-not ('OneCon.Win32' -as [type])) {
 [DllImport("user32.dll")]   public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
 '@
 }
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # ============================================================================
 #  HELPERS
@@ -73,7 +76,7 @@ function Wait-Until {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while (-not (& $Condition)) {
         if ($sw.Elapsed.TotalSeconds -ge $TimeoutSec) { return $false }
-        Start-Sleep -Milliseconds 250
+        Start-Sleep -Milliseconds 150
         [System.Windows.Forms.Application]::DoEvents()
     }
     return $true
@@ -81,10 +84,71 @@ function Wait-Until {
 
 function Invoke-Process {
     param([string]$FilePath, [string]$Arguments, [int]$TimeoutSec = 120)
-    $p = Start-Process -FilePath $FilePath -ArgumentList $Arguments -PassThru -WindowStyle Hidden
+    $startArgs = @{ FilePath = $FilePath; PassThru = $true; WindowStyle = 'Hidden' }
+    if ($Arguments) { $startArgs.ArgumentList = $Arguments }
+    $p = Start-Process @startArgs
     $null = Wait-Until -Condition { $p.HasExited } -TimeoutSec $TimeoutSec
     if ($p.HasExited) { return $p.ExitCode }
     return $null
+}
+
+function New-WebClient {
+    $wc = New-Object System.Net.WebClient
+    $wc.Headers['User-Agent'] = $UserAgent
+    $wc.Encoding = [Text.Encoding]::UTF8
+    return $wc
+}
+
+# Downloads a text page without freezing the window.
+function Get-WebString {
+    param([string]$Url, [int]$TimeoutSec = 20)
+    $wc = New-WebClient
+    try {
+        $task = $wc.DownloadStringTaskAsync([Uri]$Url)
+        if (-not (Wait-Until -Condition { $task.IsCompleted } -TimeoutSec $TimeoutSec)) {
+            $wc.CancelAsync()
+            throw "Timed out while contacting $Url"
+        }
+        if ($task.IsFaulted) { throw $task.Exception.InnerException }
+        return $task.Result
+    } finally { $wc.Dispose() }
+}
+
+# Downloads a file without freezing the window.
+function Invoke-Download {
+    param([string]$Url, [string]$OutFile, [int]$TimeoutSec = 1800)
+    $wc = New-WebClient
+    try {
+        $task = $wc.DownloadFileTaskAsync([Uri]$Url, $OutFile)
+        if (-not (Wait-Until -Condition { $task.IsCompleted } -TimeoutSec $TimeoutSec)) {
+            $wc.CancelAsync()
+            throw 'Download timed out'
+        }
+        if ($task.IsFaulted) { throw $task.Exception.InnerException }
+    } finally { $wc.Dispose() }
+    $mb = [math]::Round((Get-Item -LiteralPath $OutFile).Length / 1MB, 1)
+    Write-Log "Downloaded $mb MB"
+}
+
+# Checks the Authenticode signature of a downloaded file and returns its status
+# ('Valid', 'NotSigned', 'HashMismatch', 'UnknownError', ...).
+function Test-FileSignature {
+    param([string]$Path)
+    $sig = Get-AuthenticodeSignature -FilePath $Path
+    if ($sig.Status -eq 'Valid') {
+        $signer = (($sig.SignerCertificate.Subject -split ',')[0]) -replace '^CN=', ''
+        Write-Log "Valid digital signature: $signer" OK
+    } else {
+        Write-Log "Digital signature status: $($sig.Status)" Warn
+    }
+    return "$($sig.Status)"
+}
+
+# Opens a web page in the default browser as the normal (non-admin) user.
+function Open-Url {
+    param([string]$Url)
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList $Url }
+    catch { Start-Process $Url }
 }
 
 # Finds the user signed in at the computer (not necessarily the account that
@@ -288,24 +352,14 @@ function Save-LatestAnyDesk {
     $dest = Join-Path $DestinationFolder 'AnyDesk.exe'
 
     Write-Log "Downloading from $url ..."
-    $oldPref = $ProgressPreference
-    $ProgressPreference = 'SilentlyContinue'   # much faster downloads in Windows PowerShell 5.1
     try {
-        Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -ErrorAction Stop
+        Invoke-Download -Url $url -OutFile $dest
     } catch {
         Write-Log "Download failed: $($_.Exception.Message)" Error
         return
-    } finally {
-        $ProgressPreference = $oldPref
     }
-
-    $sig = Get-AuthenticodeSignature -FilePath $dest
-    if ($sig.Status -eq 'Valid') {
-        Write-Log "Valid digital signature: $($sig.SignerCertificate.Subject)" OK
-    } else {
-        Write-Log "Warning: the file's digital signature status is '$($sig.Status)'." Warn
-    }
-    $ver = (Get-Item -LiteralPath $dest).VersionInfo.ProductVersion
+    [void](Test-FileSignature $dest)
+    $ver =(Get-Item -LiteralPath $dest).VersionInfo.ProductVersion
     Write-Log "AnyDesk $ver saved to $dest" OK
 }
 
@@ -328,7 +382,7 @@ function Invoke-AnyDeskReset {
 }
 
 # ============================================================================
-#  OTHER TOOLS
+#  SYSTEM INFO
 # ============================================================================
 
 function Get-LocalIPv4 {
@@ -355,11 +409,18 @@ function Get-PublicIP {
     $services = @('https://api.ipify.org', 'https://ifconfig.me/ip', 'https://icanhazip.com')
     foreach ($url in $services) {
         try {
-            $ip = (Invoke-RestMethod -Uri $url -TimeoutSec 5 -UseBasicParsing -ErrorAction Stop).ToString().Trim()
+            $ip = (Get-WebString -Url $url -TimeoutSec 5).Trim()
             if ($ip -match '^[0-9a-fA-F\.:]+$') { return $ip }
         } catch {}
     }
     return $null
+}
+
+function Update-PublicIPLabel {
+    param([string]$Ip)
+    if ($PublicIpLabel -and -not $PublicIpLabel.IsDisposed) {
+        $PublicIpLabel.Text = if ($Ip) { "Public IP: $Ip" } else { 'Public IP: not available' }
+    }
 }
 
 function Show-SystemInfo {
@@ -383,9 +444,509 @@ function Show-SystemInfo {
     Write-Log 'Public IP: checking...'
     $public = Get-PublicIP
     if ($public) { Write-Log "Public IP: $public" } else { Write-Log 'Public IP: could not be determined (no internet?)' Warn }
+    Update-PublicIPLabel $public
 
     $ad = Get-AnyDeskInstallations | Select-Object -First 1
     if ($ad) { Write-Log "AnyDesk: $($ad.DisplayVersion) installed" } else { Write-Log 'AnyDesk: not installed' }
+}
+
+# ============================================================================
+#  DISK HEALTH
+# ============================================================================
+
+$SmartNames = @{
+    1 = 'Read Error Rate'; 2 = 'Throughput Performance'; 3 = 'Spin-Up Time'; 4 = 'Start/Stop Count'
+    5 = 'Reallocated Sectors Count'; 7 = 'Seek Error Rate'; 8 = 'Seek Time Performance'; 9 = 'Power-On Hours'
+    10 = 'Spin Retry Count'; 11 = 'Recalibration Retries'; 12 = 'Power Cycle Count'
+    170 = 'Available Reserved Space'; 171 = 'Program Fail Count'; 172 = 'Erase Fail Count'
+    173 = 'Wear Leveling Count'; 174 = 'Unexpected Power Loss Count'; 175 = 'Power Loss Protection Failure'
+    177 = 'Wear Range Delta'; 179 = 'Used Reserved Block Count'; 180 = 'Unused Reserved Block Count'
+    181 = 'Program Fail Count'; 182 = 'Erase Fail Count'; 183 = 'Runtime Bad Block'; 184 = 'End-to-End Error'
+    187 = 'Reported Uncorrectable Errors'; 188 = 'Command Timeout'; 189 = 'High Fly Writes'
+    190 = 'Airflow Temperature'; 191 = 'G-Sense Error Rate'; 192 = 'Power-off Retract Count'
+    193 = 'Load/Unload Cycle Count'; 194 = 'Temperature'; 195 = 'Hardware ECC Recovered'
+    196 = 'Reallocation Event Count'; 197 = 'Current Pending Sector Count'; 198 = 'Uncorrectable Sector Count'
+    199 = 'UltraDMA CRC Error Count'; 200 = 'Write Error Rate'; 202 = 'Percentage Lifetime Used'
+    206 = 'Flying Height'; 220 = 'Disk Shift'; 222 = 'Loaded Hours'; 223 = 'Load/Unload Retry Count'
+    224 = 'Load Friction'; 225 = 'Load/Unload Cycle Count'; 226 = 'Load-in Time'; 230 = 'GMR Head Amplitude'
+    231 = 'SSD Life Left'; 232 = 'Endurance Remaining'; 233 = 'Media Wearout Indicator'
+    234 = 'Average/Maximum Erase Count'; 235 = 'Good Block Count'; 240 = 'Head Flying Hours'
+    241 = 'Total LBAs Written'; 242 = 'Total LBAs Read'; 249 = 'NAND Writes (1GiB)'; 254 = 'Free Fall Protection'
+}
+
+# Reads raw SMART attributes (works for most SATA/IDE disks; not for NVMe, USB or RAID).
+function Get-SmartData {
+    $map    = @{}
+    $data   = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictData -ErrorAction SilentlyContinue)
+    $thr    = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictThresholds -ErrorAction SilentlyContinue)
+    $status = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus -ErrorAction SilentlyContinue)
+
+    foreach ($d in $data) {
+        $bytes  = [byte[]]$d.VendorSpecific
+        $tEntry = $thr | Where-Object { $_.InstanceName -eq $d.InstanceName } | Select-Object -First 1
+        $tBytes = if ($tEntry) { [byte[]]$tEntry.VendorSpecific } else { $null }
+        $attrs  = New-Object System.Collections.Generic.List[object]
+
+        # 30 entries of 12 bytes: id, flags(2), current, worst, raw(6), reserved
+        for ($i = 0; $i -lt 30; $i++) {
+            $o = 2 + $i * 12
+            if ($o + 11 -ge $bytes.Length) { break }
+            $id = [int]$bytes[$o]
+            if ($id -eq 0) { continue }
+            [decimal]$raw = 0
+            for ($b = 10; $b -ge 5; $b--) { $raw = $raw * 256 + $bytes[$o + $b] }
+            $threshold = $null
+            if ($tBytes) {
+                for ($j = 0; $j -lt 30; $j++) {
+                    $to = 2 + $j * 12
+                    if ($to + 1 -ge $tBytes.Length) { break }
+                    if ($tBytes[$to] -eq $id) { $threshold = [int]$tBytes[$to + 1]; break }
+                }
+            }
+            $name = if ($SmartNames.ContainsKey($id)) { $SmartNames[$id] } else { 'Vendor Specific' }
+            $attrs.Add([pscustomobject]@{
+                Id = $id; Name = $name; Current = [int]$bytes[$o + 3]; Worst = [int]$bytes[$o + 4]
+                Threshold = $threshold; Raw = $raw; RawLow = [int]$bytes[$o + 5]
+            })
+        }
+        $st = $status | Where-Object { $_.InstanceName -eq $d.InstanceName } | Select-Object -First 1
+        $map[$d.InstanceName] = [pscustomobject]@{ Attributes = $attrs; PredictFailure = [bool]($st -and $st.PredictFailure) }
+    }
+    return $map
+}
+
+function Get-DiskHealth {
+    $smart  = Get-SmartData
+    $drives = @(Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue)
+    $phys   = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Sort-Object { try { [int]$_.DeviceId } catch { 999 } })
+    $disks  = New-Object System.Collections.Generic.List[object]
+
+    foreach ($p in $phys) {
+        $num = "$($p.DeviceId)"
+        $rel = $null
+        try { $rel = $p | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
+
+        $wd = $drives | Where-Object { "$($_.Index)" -eq $num } | Select-Object -First 1
+        $s  = $null
+        if ($wd -and $wd.PNPDeviceID) {
+            foreach ($k in $smart.Keys) {
+                if ($k.StartsWith($wd.PNPDeviceID, [StringComparison]::OrdinalIgnoreCase)) { $s = $smart[$k]; break }
+            }
+        }
+        $attrs = if ($s) { @($s.Attributes) } else { @() }
+        $attr = @{}
+        foreach ($a in $attrs) { if (-not $attr.ContainsKey($a.Id)) { $attr[$a.Id] = $a } }
+
+        $letters = ''
+        if ($num -ne '') {
+            $letters = @(Get-Partition -DiskNumber $num -ErrorAction SilentlyContinue |
+                Where-Object { "$($_.DriveLetter)" -match '^[A-Za-z]$' } |
+                ForEach-Object { "$($_.DriveLetter):" }) -join ' '
+        }
+
+        $isSsd = ("$($p.MediaType)" -eq 'SSD') -or ("$($p.BusType)" -eq 'NVMe')
+
+        $temp = $null
+        if ($rel -and $rel.Temperature) { $temp = [int]$rel.Temperature }
+        elseif ($attr[194]) { $temp = $attr[194].RawLow }
+        elseif ($attr[190]) { $temp = $attr[190].RawLow }
+
+        $hours = $null
+        if ($rel -and $rel.PowerOnHours) { $hours = [decimal]$rel.PowerOnHours }
+        elseif ($attr[9]) { $hours = $attr[9].Raw }
+
+        $cycles = $null
+        if ($attr[12]) { $cycles = $attr[12].Raw }
+        elseif ($rel -and $rel.StartStopCycleCount) { $cycles = [decimal]$rel.StartStopCycleCount }
+
+        $life = $null
+        if ($isSsd) {
+            if ($rel -and $null -ne $rel.Wear) { $life = 100 - [int]$rel.Wear }
+            elseif ($attr[231]) { $life = $attr[231].Current }
+            elseif ($attr[202]) { $life = 100 - [int]$attr[202].Raw }
+            elseif ($attr[233]) { $life = $attr[233].Current }
+            elseif ($attr[177]) { $life = $attr[177].Current }
+            elseif ($attr[173]) { $life = $attr[173].Current }
+            if ($null -ne $life) { $life = [math]::Max(0, [math]::Min(100, [int]$life)) }
+        }
+
+        # Health assessment: 0 = Good, 1 = Caution, 2 = Bad
+        $level   = 0
+        $reasons = New-Object System.Collections.Generic.List[string]
+        $hs = "$($p.HealthStatus)"
+        if ($hs -eq 'Unhealthy') { $level = 2; $reasons.Add('Windows reports the disk as Unhealthy') }
+        elseif ($hs -eq 'Warning') { $level = [math]::Max($level, 1); $reasons.Add('Windows reports a warning for this disk') }
+        if ($s -and $s.PredictFailure) { $level = 2; $reasons.Add('SMART predicts a failure') }
+        foreach ($a in $attrs) {
+            if ($a.Threshold -gt 0 -and $a.Current -le $a.Threshold) {
+                $level = 2; $reasons.Add("$($a.Name) is at or below its threshold")
+            }
+        }
+        foreach ($check in @(@(5, 'reallocated sectors'), @(197, 'pending sectors'), @(198, 'uncorrectable sectors'))) {
+            $a = $attr[$check[0]]
+            if ($a -and $a.Raw -gt 0) { $level = [math]::Max($level, 1); $reasons.Add("$($a.Raw) $($check[1])") }
+        }
+        if ($null -ne $life -and $life -le 10) { $level = [math]::Max($level, 1); $reasons.Add("Only $life% life remaining") }
+        if ($rel -and $rel.ReadErrorsUncorrected -gt 0) {
+            $level = [math]::Max($level, 1); $reasons.Add("$($rel.ReadErrorsUncorrected) uncorrected read errors")
+        }
+
+        $status = if ($hs -eq '' -and -not $s -and -not $rel) { 'Unknown' } else { @('Good', 'Caution', 'Bad')[$level] }
+
+        $disks.Add([pscustomobject]@{
+            Number       = $num
+            Model        = "$($p.FriendlyName)".Trim()
+            Serial       = "$($p.SerialNumber)".Trim()
+            Firmware     = "$($p.FirmwareVersion)".Trim()
+            Bus          = "$($p.BusType)"
+            MediaType    = "$($p.MediaType)"
+            Size         = [decimal]$p.Size
+            Letters      = $letters
+            Temperature  = $temp
+            PowerOnHours = $hours
+            PowerCycles  = $cycles
+            Life         = $life
+            ReadErrors   = if ($rel) { $rel.ReadErrorsUncorrected } else { $null }
+            WriteErrors  = if ($rel) { $rel.WriteErrorsUncorrected } else { $null }
+            WindowsState = $hs
+            Status       = $status
+            Reasons      = @($reasons)
+            Attributes   = $attrs
+        })
+    }
+    return $disks
+}
+
+function Format-Size {
+    param([decimal]$Bytes)
+    if ($Bytes -ge 1TB) { return '{0:N2} TB' -f ($Bytes / 1TB) }
+    return '{0:N1} GB' -f ($Bytes / 1GB)
+}
+
+function Get-StatusColor {
+    param([string]$Status)
+    switch ($Status) {
+        'Good'    { [System.Drawing.Color]::FromArgb(46, 139, 87) }
+        'Caution' { [System.Drawing.Color]::FromArgb(214, 158, 20) }
+        'Bad'     { [System.Drawing.Color]::FromArgb(178, 34, 34) }
+        default   { [System.Drawing.Color]::Gray }
+    }
+}
+
+function Update-DiskTabs {
+    param($Tabs, $Disks)
+    $Tabs.SuspendLayout()
+    $Tabs.TabPages.Clear()
+    $na = 'n/a'
+
+    foreach ($d in $Disks) {
+        $title = "Disk $($d.Number)"
+        if ($d.Letters) { $title += "  $($d.Letters)" }
+        $page = New-Object System.Windows.Forms.TabPage
+        $page.Text = $title
+        $page.UseVisualStyleBackColor = $true
+
+        # --- Summary area ---
+        $top = New-Object System.Windows.Forms.Panel
+        $top.Dock   = 'Top'
+        $top.Height = 300
+
+        $badge = New-Object System.Windows.Forms.Label
+        $badge.Location  = New-Object System.Drawing.Point(12, 12)
+        $badge.Size      = New-Object System.Drawing.Size(160, 120)
+        $badge.TextAlign = 'MiddleCenter'
+        $badge.Font      = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold)
+        $badge.ForeColor = [System.Drawing.Color]::White
+        $badge.BackColor = Get-StatusColor $d.Status
+        $badge.Text      = if ($null -ne $d.Life) { "$($d.Status)`n$($d.Life) %" } else { $d.Status }
+        $top.Controls.Add($badge)
+
+        $tempBox = New-Object System.Windows.Forms.Label
+        $tempBox.Location    = New-Object System.Drawing.Point(12, 142)
+        $tempBox.Size        = New-Object System.Drawing.Size(160, 70)
+        $tempBox.TextAlign   = 'MiddleCenter'
+        $tempBox.BorderStyle = 'FixedSingle'
+        $tempBox.Font        = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
+        $tempBox.Text        = if ($null -ne $d.Temperature) { "Temperature`n$($d.Temperature) $($Deg)C" } else { "Temperature`n$na" }
+        if ($null -ne $d.Temperature) {
+            $tempBox.ForeColor = if ($d.Temperature -ge 60) { Get-StatusColor 'Bad' } elseif ($d.Temperature -ge 50) { Get-StatusColor 'Caution' } else { Get-StatusColor 'Good' }
+        }
+        $top.Controls.Add($tempBox)
+
+        $rows = @(
+            @('Model',            $d.Model),
+            @('Serial number',    $(if ($d.Serial) { $d.Serial } else { $na })),
+            @('Firmware',         $(if ($d.Firmware) { $d.Firmware } else { $na })),
+            @('Interface',        $d.Bus),
+            @('Type',             $(if ($d.MediaType -and $d.MediaType -ne 'Unspecified') { $d.MediaType } elseif ($d.Bus -eq 'NVMe') { 'SSD' } else { $na })),
+            @('Capacity',         (Format-Size $d.Size)),
+            @('Drive letters',    $(if ($d.Letters) { $d.Letters } else { '-' })),
+            @('Power-on hours',   $(if ($null -ne $d.PowerOnHours) { '{0:N0} hours ({1:N0} days)' -f $d.PowerOnHours, [math]::Floor($d.PowerOnHours / 24) } else { $na })),
+            @('Power-on count',   $(if ($null -ne $d.PowerCycles) { '{0:N0}' -f $d.PowerCycles } else { $na })),
+            @('Read errors',      $(if ($null -ne $d.ReadErrors) { "$($d.ReadErrors) uncorrected" } else { $na })),
+            @('Write errors',     $(if ($null -ne $d.WriteErrors) { "$($d.WriteErrors) uncorrected" } else { $na })),
+            @('Windows status',   $(if ($d.WindowsState) { $d.WindowsState } else { $na })),
+            @('Notes',            $(if ($d.Reasons.Count) { $d.Reasons -join '; ' } else { 'No problems detected' }))
+        )
+        $y = 12
+        foreach ($r in $rows) {
+            $k = New-Object System.Windows.Forms.Label
+            $k.Text      = $r[0]
+            $k.Location  = New-Object System.Drawing.Point(195, $y)
+            $k.AutoSize  = $true
+            $k.ForeColor = [System.Drawing.Color]::DimGray
+            $top.Controls.Add($k)
+
+            $v = New-Object System.Windows.Forms.Label
+            $v.Text        = "$($r[1])"
+            $v.Location    = New-Object System.Drawing.Point(330, $y)
+            $v.AutoSize    = $true
+            $v.MaximumSize = New-Object System.Drawing.Size(430, 0)
+            $v.Font        = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+            if ($r[0] -eq 'Notes' -and $d.Reasons.Count) { $v.ForeColor = Get-StatusColor $d.Status }
+            $top.Controls.Add($v)
+            $y += 21
+        }
+
+        # --- SMART attributes ---
+        if ($d.Attributes.Count -gt 0) {
+            $list = New-Object System.Windows.Forms.ListView
+            $list.View          = 'Details'
+            $list.FullRowSelect = $true
+            $list.GridLines     = $true
+            $list.Dock          = 'Fill'
+            $list.Font          = New-Object System.Drawing.Font('Consolas', 9.5)
+            [void]$list.Columns.Add('ID', 50)
+            [void]$list.Columns.Add('Attribute', 260)
+            [void]$list.Columns.Add('Current', 70)
+            [void]$list.Columns.Add('Worst', 70)
+            [void]$list.Columns.Add('Threshold', 80)
+            [void]$list.Columns.Add('Raw value', 150)
+            foreach ($a in $d.Attributes) {
+                $item = New-Object System.Windows.Forms.ListViewItem(('{0:X2}' -f $a.Id))
+                [void]$item.SubItems.Add($a.Name)
+                [void]$item.SubItems.Add("$($a.Current)")
+                [void]$item.SubItems.Add("$($a.Worst)")
+                [void]$item.SubItems.Add($(if ($null -ne $a.Threshold) { "$($a.Threshold)" } else { '-' }))
+                [void]$item.SubItems.Add('{0:N0}' -f $a.Raw)
+                if ($a.Threshold -gt 0 -and $a.Current -le $a.Threshold) {
+                    $item.BackColor = [System.Drawing.Color]::FromArgb(255, 205, 205)
+                } elseif ((@(5, 197, 198) -contains $a.Id) -and $a.Raw -gt 0) {
+                    $item.BackColor = [System.Drawing.Color]::FromArgb(255, 240, 190)
+                }
+                [void]$list.Items.Add($item)
+            }
+            $page.Controls.Add($list)
+        } else {
+            $note = New-Object System.Windows.Forms.Label
+            $note.Dock      = 'Fill'
+            $note.TextAlign = 'MiddleCenter'
+            $note.ForeColor = [System.Drawing.Color]::DimGray
+            $note.Text      = 'Detailed SMART attributes are not available for this disk (typical for NVMe, USB or RAID).' +
+                              "`nThe summary above uses the health data that Windows reports."
+            $page.Controls.Add($note)
+        }
+        # Order matters: Fill control first, then the Top panel
+        $page.Controls.Add($top)
+        $Tabs.TabPages.Add($page)
+    }
+    $Tabs.ResumeLayout()
+}
+
+function Show-DiskHealth {
+    Write-Log 'Reading disk information...'
+    $disks = @(Get-DiskHealth)
+    if ($disks.Count -eq 0) { Write-Log 'No disks found.' Warn; return }
+    foreach ($d in $disks) {
+        $lvl = switch ($d.Status) { 'Good' { 'OK' } 'Caution' { 'Warn' } 'Bad' { 'Error' } default { 'Info' } }
+        Write-Log "Disk $($d.Number) - $($d.Model): $($d.Status)" $lvl
+    }
+
+    $win = New-Object System.Windows.Forms.Form
+    $win.Text          = "Disk Health - $AppTitle"
+    $win.Size          = New-Object System.Drawing.Size(820, 680)
+    $win.MinimumSize   = New-Object System.Drawing.Size(700, 520)
+    $win.StartPosition = 'CenterScreen'
+    $win.Font          = New-Object System.Drawing.Font('Segoe UI', 9.5)
+    $win.Icon          = $form.Icon
+
+    $tabs = New-Object System.Windows.Forms.TabControl
+    $tabs.Dock = 'Fill'
+
+    $bottom = New-Object System.Windows.Forms.Panel
+    $bottom.Dock   = 'Bottom'
+    $bottom.Height = 48
+
+    $refresh = New-Object System.Windows.Forms.Button
+    $refresh.Text     = 'Refresh'
+    $refresh.Size     = New-Object System.Drawing.Size(110, 32)
+    $refresh.Location = New-Object System.Drawing.Point(10, 8)
+    $refresh.Tag      = $tabs
+    $refresh.Add_Click({
+        param($btnSender, $evt)
+        $w = $btnSender.FindForm()
+        $btnSender.Enabled = $false
+        $w.UseWaitCursor = $true
+        try { Update-DiskTabs -Tabs $btnSender.Tag -Disks @(Get-DiskHealth) }
+        finally { $w.UseWaitCursor = $false; $btnSender.Enabled = $true }
+    })
+    $bottom.Controls.Add($refresh)
+
+    $close = New-Object System.Windows.Forms.Button
+    $close.Text     = 'Close'
+    $close.Size     = New-Object System.Drawing.Size(110, 32)
+    $close.Location = New-Object System.Drawing.Point(($win.ClientSize.Width - 120), 8)
+    $close.Anchor   = 'Top, Right'
+    $close.Add_Click({ param($btnSender, $evt) $btnSender.FindForm().Close() })
+    $bottom.Controls.Add($close)
+
+    $win.Controls.Add($tabs)
+    $win.Controls.Add($bottom)
+    Update-DiskTabs -Tabs $tabs -Disks $disks
+    $win.Show($form)
+}
+
+# ============================================================================
+#  APP INSTALLER (Ninite-style)
+# ============================================================================
+
+function Get-GitHubLatestAsset {
+    param([string]$Repo, [string]$Pattern)
+    $release = (Get-WebString -Url "https://api.github.com/repos/$Repo/releases/latest") | ConvertFrom-Json
+    $asset = $release.assets | Where-Object { $_.name -match $Pattern } | Select-Object -First 1
+    if (-not $asset) { throw "No matching installer in the latest $Repo release" }
+    return @{ Url = $asset.browser_download_url; File = $asset.name; Version = $release.tag_name }
+}
+
+function Get-WinRarLatest {
+    $html = Get-WebString -Url 'https://www.rarlab.com/download.htm'
+    # Stable English builds only: winrar-x64-723.exe (betas look like winrar-x64-730b2.exe)
+    $found = [regex]::Matches($html, 'winrar-x64-(\d{3,4})\.exe') | ForEach-Object { [int]$_.Groups[1].Value }
+    if (-not $found) { throw 'Could not find the WinRAR download on rarlab.com' }
+    $num = "$(($found | Sort-Object -Descending | Select-Object -First 1))"
+    return @{ Url = "https://www.rarlab.com/rar/winrar-x64-$num.exe"; File = "winrar-x64-$num.exe"; Version = $num.Insert($num.Length - 2, '.') }
+}
+
+function Get-FirefoxLanguage {
+    $culture = (Get-UICulture).Name
+    if ($culture -eq 'en-GB') { return 'en-GB' }
+    $map = @{ el = 'el'; de = 'de'; fr = 'fr'; it = 'it'; es = 'es-ES'; pt = 'pt-PT'; nl = 'nl'; ru = 'ru'; tr = 'tr'; bg = 'bg'; ro = 'ro'; pl = 'pl' }
+    $two = $culture.Split('-')[0]
+    if ($map.ContainsKey($two)) { return $map[$two] }
+    return 'en-US'
+}
+
+$AppCatalog = @(
+    @{ Name = 'Google Chrome';   Args = '';   Resolve = { @{ Url = 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'; File = 'googlechromestandaloneenterprise64.msi' } } },
+    @{ Name = 'Mozilla Firefox'; Args = '/S'; Resolve = { @{ Url = "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=$(Get-FirefoxLanguage)"; File = 'FirefoxSetup.exe' } } },
+    @{ Name = 'Notepad++';       Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'notepad-plus-plus/notepad-plus-plus' -Pattern '^npp\.[\d\.]+\.Installer\.x64\.exe$' } },
+    @{ Name = '7-Zip';           Args = '/S'; AllowUnsigned = $true; Resolve = { Get-GitHubLatestAsset -Repo 'ip7z/7zip' -Pattern '^7z\d+-x64\.exe$' } },
+    @{ Name = 'WinRAR';          Args = '/S'; Resolve = { Get-WinRarLatest } }
+)
+
+function Show-AppPicker {
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text            = 'Install apps'
+    $dlg.ClientSize      = New-Object System.Drawing.Size(330, 285)
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox     = $false
+    $dlg.MinimizeBox     = $false
+    $dlg.StartPosition   = 'CenterParent'
+    $dlg.Font            = $form.Font
+
+    $lbl = New-Object System.Windows.Forms.Label
+    $lbl.Text     = 'Latest versions will be downloaded and installed silently:'
+    $lbl.Location = New-Object System.Drawing.Point(14, 12)
+    $lbl.Size     = New-Object System.Drawing.Size(300, 40)
+    $dlg.Controls.Add($lbl)
+
+    $list = New-Object System.Windows.Forms.CheckedListBox
+    $list.Location     = New-Object System.Drawing.Point(14, 56)
+    $list.Size         = New-Object System.Drawing.Size(300, 160)
+    $list.CheckOnClick = $true
+    foreach ($app in $AppCatalog) { [void]$list.Items.Add($app.Name, $true) }
+    $dlg.Controls.Add($list)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text         = 'Install'
+    $ok.Size         = New-Object System.Drawing.Size(95, 32)
+    $ok.Location     = New-Object System.Drawing.Point(118, 236)
+    $ok.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $dlg.Controls.Add($ok)
+
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text         = 'Cancel'
+    $cancel.Size         = New-Object System.Drawing.Size(95, 32)
+    $cancel.Location     = New-Object System.Drawing.Point(219, 236)
+    $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $dlg.Controls.Add($cancel)
+
+    $dlg.AcceptButton = $ok
+    $dlg.CancelButton = $cancel
+
+    $selected = @()
+    if ($dlg.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) {
+        $selected = @(foreach ($i in $list.CheckedIndices) { $AppCatalog[$i] })
+    }
+    $dlg.Dispose()
+    return ,$selected
+}
+
+function Install-Apps {
+    param([array]$Apps)
+    if (-not [Environment]::Is64BitOperatingSystem) {
+        Write-Log 'This installer supports 64-bit Windows only.' Error
+        return
+    }
+    $work = Join-Path $env:TEMP '1con-installers'
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+
+    $installed = New-Object System.Collections.Generic.List[string]
+    $failed    = New-Object System.Collections.Generic.List[string]
+
+    foreach ($app in $Apps) {
+        Write-Log "--- $($app.Name) ---"
+        try {
+            $info = & $app.Resolve
+            $file = Join-Path $work $info.File
+            $ver  = if ($info.Version) { " $($info.Version)" } else { '' }
+            Write-Log "Downloading $($app.Name)$ver ..."
+            Invoke-Download -Url $info.Url -OutFile $file
+
+            $sigStatus = Test-FileSignature $file
+            if ($sigStatus -eq 'HashMismatch') {
+                throw 'The installer was modified after it was signed, so it was not run'
+            }
+            if ($sigStatus -ne 'Valid') {
+                if (-not $app.AllowUnsigned) { throw 'The installer is not validly signed, so it was not run' }
+                Write-Log "$($app.Name) is not signed with a trusted certificate; continuing because it came from its official GitHub release over HTTPS." Warn
+            }
+
+            Write-Log "Installing $($app.Name) ..."
+            if ($file -like '*.msi') {
+                $rc = Invoke-Process -FilePath 'msiexec.exe' -Arguments "/i `"$file`" /qn /norestart" -TimeoutSec 900
+            } else {
+                $rc = Invoke-Process -FilePath $file -Arguments $app.Args -TimeoutSec 900
+            }
+            if ($null -eq $rc) { throw 'The installer did not finish within 15 minutes' }
+            if (@(0, 1641, 3010) -notcontains $rc) { throw "The installer exited with code $rc" }
+            Write-Log "$($app.Name)$ver installed." OK
+            $installed.Add($app.Name)
+        } catch {
+            Write-Log "$($app.Name): $($_.Exception.Message)" Error
+            $failed.Add($app.Name)
+        }
+    }
+
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    if ($installed.Count) { Write-Log "Installed: $($installed -join ', ')" OK }
+    if ($failed.Count)    { Write-Log "Failed: $($failed -join ', ')" Error }
+}
+
+function Invoke-AppInstaller {
+    $apps = Show-AppPicker
+    if ($apps.Count -eq 0) { Write-Log 'Nothing selected.'; return }
+    Install-Apps -Apps $apps
 }
 
 # ============================================================================
@@ -428,6 +989,27 @@ $Tools = @(
         Action  = { Show-SystemInfo }
     },
     @{
+        Group   = 'Tools'
+        Name    = 'Disk Health'
+        Tip     = 'Opens a window with the health, temperature and SMART data of every disk.'
+        Confirm = $null
+        Action  = { Show-DiskHealth }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'Install Apps'
+        Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip and WinRAR.'
+        Confirm = $null
+        Action  = { Invoke-AppInstaller }
+    },
+    @{
+        Group   = 'Install'
+        Name    = 'Open Ninite'
+        Tip     = 'Opens ninite.com in your browser.'
+        Confirm = $null
+        Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
+    },
+    @{
         Group   = 'External tools'
         Name    = 'Chris Titus WinUtil'
         Tip     = 'Opens Chris Titus Tech''s Windows Utility in a new window (christitus.com/win).'
@@ -458,8 +1040,8 @@ $Tools = @(
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text          = $AppTitle
-$form.Size          = New-Object System.Drawing.Size(820, 520)
-$form.MinimumSize   = New-Object System.Drawing.Size(640, 400)
+$form.Size          = New-Object System.Drawing.Size(900, 700)
+$form.MinimumSize   = New-Object System.Drawing.Size(700, 480)
 $form.StartPosition = 'CenterScreen'
 $form.Font          = New-Object System.Drawing.Font('Segoe UI', 10)
 
@@ -472,13 +1054,37 @@ $LogBox.Font       = New-Object System.Drawing.Font('Consolas', 9.5)
 $LogBox.BackColor  = [System.Drawing.Color]::FromArgb(24, 24, 24)
 $LogBox.ForeColor  = [System.Drawing.Color]::Gainsboro
 
+# Left side: buttons on top, footer (public IP + "Powered by 1Con") at the bottom
+$leftSide = New-Object System.Windows.Forms.Panel
+$leftSide.Dock  = 'Left'
+$leftSide.Width = 270
+
 $panel = New-Object System.Windows.Forms.FlowLayoutPanel
-$panel.Dock          = 'Left'
-$panel.Width         = 270
+$panel.Dock          = 'Fill'
 $panel.FlowDirection = 'TopDown'
 $panel.WrapContents  = $false
 $panel.AutoScroll    = $true
 $panel.Padding       = New-Object System.Windows.Forms.Padding(12)
+
+$footer = New-Object System.Windows.Forms.Panel
+$footer.Dock   = 'Bottom'
+$footer.Height = 60
+
+$PublicIpLabel = New-Object System.Windows.Forms.Label
+$PublicIpLabel.Text      = 'Public IP: checking...'
+$PublicIpLabel.AutoSize  = $true
+$PublicIpLabel.Location  = New-Object System.Drawing.Point(15, 6)
+$PublicIpLabel.ForeColor = [System.Drawing.Color]::DimGray
+$footer.Controls.Add($PublicIpLabel)
+
+$poweredBy = New-Object System.Windows.Forms.LinkLabel
+$poweredBy.Text     = 'Powered by 1Con'
+$poweredBy.AutoSize = $true
+$poweredBy.Location = New-Object System.Drawing.Point(15, 30)
+$poweredBy.Font     = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+$poweredBy.LinkArea = New-Object System.Windows.Forms.LinkArea(0, $poweredBy.Text.Length)
+$poweredBy.Add_LinkClicked({ Open-Url $HomeUrl })
+$footer.Controls.Add($poweredBy)
 
 $header = New-Object System.Windows.Forms.Label
 $header.Text     = $AppTitle
@@ -536,9 +1142,11 @@ foreach ($tool in $Tools) {
     $panel.Controls.Add($btn)
 }
 
-# Order matters: add the Fill control first, then the Left one
+# Order matters: add the Fill control first, then the docked edges
+$leftSide.Controls.Add($panel)
+$leftSide.Controls.Add($footer)
 $form.Controls.Add($LogBox)
-$form.Controls.Add($panel)
+$form.Controls.Add($leftSide)
 
 # The PowerShell window behind the toolkit. In Windows Terminal, GetConsoleWindow
 # returns a hidden helper window, so we take its owner (the real terminal window).
@@ -556,6 +1164,7 @@ $form.Add_Shown({
     }
     $form.Activate()
     Write-Log "$AppTitle ready. Pick a tool on the left."
+    Update-PublicIPLabel (Get-PublicIP)
 })
 
 try {

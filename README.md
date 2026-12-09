@@ -19,6 +19,15 @@ If you are not running as Administrator, the script opens a new elevated window 
   user's Desktop.
 - **System Info**: shows basic information about the computer, including its internal
   and public IP address.
+- **Disk Health**: opens a window with the health status, temperature, power-on hours,
+  SSD life remaining and SMART attributes of every disk (similar to CrystalDiskInfo).
+
+### Install
+
+- **Install Apps**: downloads and silently installs the latest Google Chrome, Mozilla
+  Firefox, Notepad++, 7-Zip and WinRAR (Ninite-style). You can untick the ones you
+  don't want. Installers are checked for a valid digital signature before running.
+- **Open Ninite**: opens ninite.com in the browser.
 
 ### External tools
 
