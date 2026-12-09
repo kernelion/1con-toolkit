@@ -523,7 +523,8 @@ function Get-SmartData {
     foreach ($d in $data) {
         $bytes  = [byte[]]$d.VendorSpecific
         $tEntry = $thr | Where-Object { $_.InstanceName -eq $d.InstanceName } | Select-Object -First 1
-        $tBytes = if ($tEntry) { [byte[]]$tEntry.VendorSpecific } else { $null }
+        $tBytes = $null
+        if ($tEntry) { $tBytes = [byte[]]$tEntry.VendorSpecific }
         $attrs  = New-Object System.Collections.Generic.List[object]
 
         # 30 entries of 12 bytes: id, flags(2), current, worst, raw(6), reserved
@@ -542,7 +543,8 @@ function Get-SmartData {
                     if ($tBytes[$to] -eq $id) { $threshold = [int]$tBytes[$to + 1]; break }
                 }
             }
-            $name = if ($SmartNames.ContainsKey($id)) { $SmartNames[$id] } else { 'Vendor Specific' }
+            $name = 'Vendor Specific'
+            if ($SmartNames.ContainsKey($id)) { $name = $SmartNames[$id] }
             $attrs.Add([pscustomobject]@{
                 Id = $id; Name = $name; Current = [int]$bytes[$o + 3]; Worst = [int]$bytes[$o + 4]
                 Threshold = $threshold; Raw = $raw; RawLow = [int]$bytes[$o + 5]
@@ -572,7 +574,9 @@ function Get-DiskHealth {
                 if ($k.StartsWith($wd.PNPDeviceID, [StringComparison]::OrdinalIgnoreCase)) { $s = $smart[$k]; break }
             }
         }
-        $attrs = if ($s) { @($s.Attributes) } else { @() }
+        # (Assigning an 'if' that returns @() breaks Windows PowerShell 5.1: 'Argument types do not match')
+        $attrs = @()
+        if ($s) { $attrs = @($s.Attributes) }
         $attr = @{}
         foreach ($a in $attrs) { if (-not $attr.ContainsKey($a.Id)) { $attr[$a.Id] = $a } }
 
@@ -630,7 +634,8 @@ function Get-DiskHealth {
             if ($level -lt 1) { $level = 1 }; $reasons.Add("$($rel.ReadErrorsUncorrected) uncorrected read errors")
         }
 
-        $status = if ($hs -eq '' -and -not $s -and -not $rel) { 'Unknown' } else { @('Good', 'Caution', 'Bad')[$level] }
+        $status = @('Good', 'Caution', 'Bad')[$level]
+        if ($hs -eq '' -and -not $s -and -not $rel) { $status = 'Unknown' }
 
         $readErrors  = $null
         $writeErrors = $null
@@ -702,7 +707,8 @@ function Update-DiskTabs {
         $badge.Font      = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold)
         $badge.ForeColor = [System.Drawing.Color]::White
         $badge.BackColor = Get-StatusColor $d.Status
-        $badge.Text      = if ($null -ne $d.Life) { "$($d.Status)`n$($d.Life) %" } else { $d.Status }
+        $badge.Text      = "$($d.Status)"
+        if ($null -ne $d.Life) { $badge.Text = "$($d.Status)`n$($d.Life) %" }
         $top.Controls.Add($badge)
 
         $tempBox = New-Object System.Windows.Forms.Label
@@ -711,9 +717,13 @@ function Update-DiskTabs {
         $tempBox.TextAlign   = 'MiddleCenter'
         $tempBox.BorderStyle = 'FixedSingle'
         $tempBox.Font        = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
-        $tempBox.Text        = if ($null -ne $d.Temperature) { "Temperature`n$($d.Temperature) $($Deg)C" } else { "Temperature`n$na" }
+        $tempBox.Text        = "Temperature`n$na"
+        if ($null -ne $d.Temperature) { $tempBox.Text = "Temperature`n$($d.Temperature) $($Deg)C" }
         if ($null -ne $d.Temperature) {
-            $tempBox.ForeColor = if ($d.Temperature -ge 60) { Get-StatusColor 'Bad' } elseif ($d.Temperature -ge 50) { Get-StatusColor 'Caution' } else { Get-StatusColor 'Good' }
+            $tempStatus = 'Good'
+            if ($d.Temperature -ge 50) { $tempStatus = 'Caution' }
+            if ($d.Temperature -ge 60) { $tempStatus = 'Bad' }
+            $tempBox.ForeColor = Get-StatusColor $tempStatus
         }
         $top.Controls.Add($tempBox)
 
