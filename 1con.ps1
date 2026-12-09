@@ -1,5 +1,6 @@
 <#
-    1con Toolkit
+    1con Toolkit v1.0.0
+    Changelog: https://github.com/kernelion/1con-toolkit/blob/main/CHANGELOG.md
     Run (PowerShell):   irm https://get.1con.eu | iex
 
     To add a new tool: write a function and add an entry to the $Tools
@@ -10,6 +11,7 @@
 
 $ScriptUrl  = 'https://get.1con.eu'
 $AppTitle   = '1con Toolkit'
+$AppVersion = '1.0.0'   # bump on every change and add an entry to CHANGELOG.md
 $HomeUrl    = 'https://1con.eu'
 $UserAgent  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) 1conToolkit'
 $Deg        = [char]0x00B0
@@ -1541,7 +1543,7 @@ $Tools = @(
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text          = $AppTitle
+$form.Text          = "$AppTitle v$AppVersion"
 $form.Size          = New-Object System.Drawing.Size(960, 720)
 $form.MinimumSize   = New-Object System.Drawing.Size(700, 480)
 $form.StartPosition = 'CenterScreen'
@@ -1593,30 +1595,37 @@ $poweredBy.Cursor           = [System.Windows.Forms.Cursors]::Hand
 $poweredBy.Add_LinkClicked({ Open-Url $HomeUrl })
 $footer.Controls.Add($poweredBy)
 
-# Small logo above the title; it stays hidden until the image has loaded
+# Header row: small logo, title and version on one line (the logo stays hidden until it has loaded)
 $logo = New-Object System.Windows.Forms.PictureBox
 $logo.Size     = New-Object System.Drawing.Size(73, 30)
 $logo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
-$logo.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 3, 6)
+$logo.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 6, 10)
 $logo.Visible  = $false
 $logo.Cursor   = [System.Windows.Forms.Cursors]::Hand
 $logo.Add_Click({ Open-Url $HomeUrl })
 $toolTipLogo = New-Object System.Windows.Forms.ToolTip
 $toolTipLogo.SetToolTip($logo, $HomeUrl)
 $panel.Controls.Add($logo)
-$panel.SetFlowBreak($logo, $true)
 
 $header = New-Object System.Windows.Forms.Label
 $header.Text     = $AppTitle
-$header.Font     = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
+$header.Font     = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
 $header.AutoSize = $true
-$header.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 3, 14)
+$header.Margin   = New-Object System.Windows.Forms.Padding(0, 6, 0, 10)
 $panel.Controls.Add($header)
-$panel.SetFlowBreak($header, $true)
+
+$versionLabel = New-Object System.Windows.Forms.Label
+$versionLabel.Text      = "v$AppVersion"
+$versionLabel.Font      = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$versionLabel.ForeColor = [System.Drawing.Color]::DimGray
+$versionLabel.AutoSize  = $true
+$versionLabel.Margin    = New-Object System.Windows.Forms.Padding(2, 9, 3, 10)
+$panel.Controls.Add($versionLabel)
+$panel.SetFlowBreak($versionLabel, $true)
 
 $toolTip = New-Object System.Windows.Forms.ToolTip
 $lastGroup = $null
-$lastControl = $header
+$lastControl = $versionLabel
 
 foreach ($tool in $Tools) {
     if ($tool.Group -and $tool.Group -ne $lastGroup) {
@@ -1703,7 +1712,7 @@ $form.Add_Shown({
         $ConsoleState.Hidden = $true
     }
     $form.Activate()
-    Write-Log "$AppTitle ready. Pick a tool on the left."
+    Write-Log "$AppTitle v$AppVersion ready. Pick a tool on the left."
 
     # Branding: logo above the title and the 1con icon on the window
     $img = Get-BrandImage -Url $LogoUrl -CacheName '1con-logo.png'

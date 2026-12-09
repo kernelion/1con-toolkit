@@ -2,6 +2,8 @@
 
 Windows maintenance tools with a simple graphical interface.
 
+Current version: **1.0.0** - see [CHANGELOG.md](CHANGELOG.md).
+
 ## Run
 
 Open PowerShell and run:
@@ -58,6 +60,9 @@ Each script opens in its own PowerShell window:
 - **Network Adapters**: opens Network Connections (`ncpa.cpl`).
 
 ## Adding a tool
+
+After every change, raise `$AppVersion` at the top of `1con.ps1` and add an entry to
+`CHANGELOG.md`.
 
 Write a function in `1con.ps1` and add an entry (Group, Name, Tip, Confirm, Action) to the
 `$Tools` array. A button for it appears automatically, in the order of the array.
