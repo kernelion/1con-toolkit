@@ -531,6 +531,9 @@ $SmartNames = @{
 }
 
 # Reads raw SMART attributes (works for most SATA/IDE disks; not for NVMe, USB or RAID).
+# Returns a hashtable: InstanceName -> @{ Attributes = <array of hashtables>; PredictFailure = <bool> }
+# Note: written without break/continue and without try/catch inside loops, because those
+# combinations trigger "Argument types do not match" in Windows PowerShell 5.1.
 function Get-SmartData {
     $map    = @{}
     $data   = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictData -ErrorAction SilentlyContinue)
@@ -538,149 +541,171 @@ function Get-SmartData {
     $status = @(Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus -ErrorAction SilentlyContinue)
 
     foreach ($d in $data) {
-        $bytes  = [byte[]]$d.VendorSpecific
-        $tEntry = $thr | Where-Object { $_.InstanceName -eq $d.InstanceName } | Select-Object -First 1
-        $tBytes = $null
-        if ($tEntry) { $tBytes = [byte[]]$tEntry.VendorSpecific }
-        $attrs  = New-Object System.Collections.Generic.List[object]
+        $bytes = [byte[]]$d.VendorSpecific
+
+        # Thresholds by attribute id
+        $thresholds = @{}
+        $tEntry = @($thr | Where-Object { $_.InstanceName -eq $d.InstanceName }) | Select-Object -First 1
+        if ($tEntry) {
+            $tBytes = [byte[]]$tEntry.VendorSpecific
+            for ($j = 0; ($j -lt 30) -and ((2 + $j * 12 + 1) -lt $tBytes.Length); $j++) {
+                $to = 2 + $j * 12
+                $tid = [int]$tBytes[$to]
+                if ($tid -ne 0 -and -not $thresholds.ContainsKey($tid)) { $thresholds[$tid] = [int]$tBytes[$to + 1] }
+            }
+        }
 
         # 30 entries of 12 bytes: id, flags(2), current, worst, raw(6), reserved
-        for ($i = 0; $i -lt 30; $i++) {
-            $o = 2 + $i * 12
-            if ($o + 11 -ge $bytes.Length) { break }
+        $attrs = New-Object System.Collections.ArrayList
+        for ($i = 0; ($i -lt 30) -and ((2 + $i * 12 + 11) -lt $bytes.Length); $i++) {
+            $o  = 2 + $i * 12
             $id = [int]$bytes[$o]
-            if ($id -eq 0) { continue }
-            $raw = [double]0
-            for ($b = 10; $b -ge 5; $b--) { $raw = ($raw * 256.0) + [double]$bytes[$o + $b] }
-            $threshold = $null
-            if ($tBytes) {
-                for ($j = 0; $j -lt 30; $j++) {
-                    $to = 2 + $j * 12
-                    if ($to + 1 -ge $tBytes.Length) { break }
-                    if ($tBytes[$to] -eq $id) { $threshold = [int]$tBytes[$to + 1]; break }
-                }
+            if ($id -ne 0) {
+                $raw = [double]0
+                for ($b = 10; $b -ge 5; $b--) { $raw = ($raw * 256.0) + [double]$bytes[$o + $b] }
+                $name = 'Vendor Specific'
+                if ($SmartNames.ContainsKey($id)) { $name = $SmartNames[$id] }
+                $threshold = $null
+                if ($thresholds.ContainsKey($id)) { $threshold = $thresholds[$id] }
+                [void]$attrs.Add(@{
+                    Id = $id; Name = $name; Current = [int]$bytes[$o + 3]; Worst = [int]$bytes[$o + 4]
+                    Threshold = $threshold; Raw = $raw; RawLow = [int]$bytes[$o + 5]
+                })
             }
-            $name = 'Vendor Specific'
-            if ($SmartNames.ContainsKey($id)) { $name = $SmartNames[$id] }
-            $attrs.Add([pscustomobject]@{
-                Id = $id; Name = $name; Current = [int]$bytes[$o + 3]; Worst = [int]$bytes[$o + 4]
-                Threshold = $threshold; Raw = $raw; RawLow = [int]$bytes[$o + 5]
-            })
         }
-        $st = $status | Where-Object { $_.InstanceName -eq $d.InstanceName } | Select-Object -First 1
-        $map[$d.InstanceName] = [pscustomobject]@{ Attributes = $attrs; PredictFailure = [bool]($st -and $st.PredictFailure) }
+
+        $predict = $false
+        $st = @($status | Where-Object { $_.InstanceName -eq $d.InstanceName }) | Select-Object -First 1
+        if ($st -and $st.PredictFailure) { $predict = $true }
+        $map[$d.InstanceName] = @{ Attributes = $attrs.ToArray(); PredictFailure = $predict }
     }
     return $map
+}
+
+# Builds the health information of one physical disk.
+function Get-OneDiskHealth {
+    param($Disk, $Smart, $Drives)
+    $p   = $Disk
+    $num = "$($p.DeviceId)"
+    $rel = $p | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue | Select-Object -First 1
+
+    # Match the disk to its SMART data through the PNP device id
+    $smartEntry = $null
+    $wd = @($Drives | Where-Object { "$($_.Index)" -eq $num }) | Select-Object -First 1
+    if ($wd -and $wd.PNPDeviceID) {
+        $pnp = "$($wd.PNPDeviceID)".ToUpperInvariant()
+        $key = @($Smart.Keys | Where-Object { "$_".ToUpperInvariant().StartsWith($pnp) }) | Select-Object -First 1
+        if ($key) { $smartEntry = $Smart[$key] }
+    }
+    $hasSmart = $null -ne $smartEntry
+    $attrs = New-Object System.Collections.ArrayList
+    $attr  = @{}
+    $predictFailure = $false
+    if ($hasSmart) {
+        $predictFailure = [bool]$smartEntry['PredictFailure']
+        foreach ($a in $smartEntry['Attributes']) {
+            [void]$attrs.Add($a)
+            if (-not $attr.ContainsKey($a.Id)) { $attr[$a.Id] = $a }
+        }
+    }
+
+    $letters = ''
+    if ($num -ne '') {
+        $letters = @(Get-Partition -DiskNumber $num -ErrorAction SilentlyContinue |
+            Where-Object { "$($_.DriveLetter)" -match '^[A-Za-z]$' } |
+            ForEach-Object { "$($_.DriveLetter):" }) -join ' '
+    }
+
+    $isSsd = ("$($p.MediaType)" -eq 'SSD') -or ("$($p.BusType)" -eq 'NVMe')
+
+    $temp = $null
+    if ($rel -and $rel.Temperature) { $temp = [int]$rel.Temperature }
+    elseif ($attr.ContainsKey(194)) { $temp = $attr[194].RawLow }
+    elseif ($attr.ContainsKey(190)) { $temp = $attr[190].RawLow }
+
+    $hours = $null
+    if ($rel -and $rel.PowerOnHours) { $hours = [double]$rel.PowerOnHours }
+    elseif ($attr.ContainsKey(9)) { $hours = [double]$attr[9].Raw }
+
+    $cycles = $null
+    if ($attr.ContainsKey(12)) { $cycles = [double]$attr[12].Raw }
+    elseif ($rel -and $rel.StartStopCycleCount) { $cycles = [double]$rel.StartStopCycleCount }
+
+    $life = $null
+    if ($isSsd) {
+        if ($rel -and $null -ne $rel.Wear) { $life = 100 - [int]$rel.Wear }
+        elseif ($attr.ContainsKey(231)) { $life = [int]$attr[231].Current }
+        elseif ($attr.ContainsKey(202)) { $life = 100 - [int]$attr[202].Raw }
+        elseif ($attr.ContainsKey(233)) { $life = [int]$attr[233].Current }
+        elseif ($attr.ContainsKey(177)) { $life = [int]$attr[177].Current }
+        elseif ($attr.ContainsKey(173)) { $life = [int]$attr[173].Current }
+        if ($null -ne $life) {
+            if ($life -lt 0) { $life = 0 }
+            if ($life -gt 100) { $life = 100 }
+        }
+    }
+
+    # Health assessment: 0 = Good, 1 = Caution, 2 = Bad
+    $level   = 0
+    $reasons = New-Object System.Collections.ArrayList
+    $hs = "$($p.HealthStatus)"
+    if ($hs -eq 'Unhealthy') { $level = 2; [void]$reasons.Add('Windows reports the disk as Unhealthy') }
+    if ($hs -eq 'Warning') { if ($level -lt 1) { $level = 1 }; [void]$reasons.Add('Windows reports a warning for this disk') }
+    if ($predictFailure) { $level = 2; [void]$reasons.Add('SMART predicts a failure') }
+    foreach ($a in $attrs) {
+        if ($null -ne $a.Threshold -and $a.Threshold -gt 0 -and $a.Current -le $a.Threshold) {
+            $level = 2; [void]$reasons.Add("$($a.Name) is at or below its threshold")
+        }
+    }
+    foreach ($id in @(5, 197, 198)) {
+        if ($attr.ContainsKey($id) -and $attr[$id].Raw -gt 0) {
+            if ($level -lt 1) { $level = 1 }
+            [void]$reasons.Add("$($attr[$id].Raw) x $($attr[$id].Name)")
+        }
+    }
+    if ($null -ne $life -and $life -le 10) { if ($level -lt 1) { $level = 1 }; [void]$reasons.Add("Only $life% life remaining") }
+
+    $readErrors  = $null
+    $writeErrors = $null
+    if ($rel) { $readErrors = $rel.ReadErrorsUncorrected; $writeErrors = $rel.WriteErrorsUncorrected }
+    if ($readErrors -gt 0) { if ($level -lt 1) { $level = 1 }; [void]$reasons.Add("$readErrors uncorrected read errors") }
+
+    $status = 'Good'
+    if ($level -eq 1) { $status = 'Caution' }
+    if ($level -eq 2) { $status = 'Bad' }
+    if ($hs -eq '' -and -not $hasSmart -and -not $rel) { $status = 'Unknown' }
+
+    return [pscustomobject]@{
+        Number       = $num
+        Model        = "$($p.FriendlyName)".Trim()
+        Serial       = "$($p.SerialNumber)".Trim()
+        Firmware     = "$($p.FirmwareVersion)".Trim()
+        Bus          = "$($p.BusType)"
+        MediaType    = "$($p.MediaType)"
+        Size         = [double]$p.Size
+        Letters      = $letters
+        Temperature  = $temp
+        PowerOnHours = $hours
+        PowerCycles  = $cycles
+        Life         = $life
+        ReadErrors   = $readErrors
+        WriteErrors  = $writeErrors
+        WindowsState = $hs
+        Status       = $status
+        Reasons      = $reasons.ToArray()
+        Attributes   = $attrs.ToArray()
+    }
 }
 
 function Get-DiskHealth {
     $smart  = Get-SmartData
     $drives = @(Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue)
     $phys   = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Sort-Object { [int]('0' + ($_.DeviceId -replace '\D', '')) })
-    $disks  = New-Object System.Collections.Generic.List[object]
-
+    $disks  = New-Object System.Collections.ArrayList
     foreach ($p in $phys) {
-        $num = "$($p.DeviceId)"
-        $rel = $null
-        try { $rel = $p | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
-
-        $wd = $drives | Where-Object { "$($_.Index)" -eq $num } | Select-Object -First 1
-        $s  = $null
-        if ($wd -and $wd.PNPDeviceID) {
-            foreach ($k in $smart.Keys) {
-                if ($k.StartsWith($wd.PNPDeviceID, [StringComparison]::OrdinalIgnoreCase)) { $s = $smart[$k]; break }
-            }
-        }
-        # (Assigning an 'if' that returns @() breaks Windows PowerShell 5.1: 'Argument types do not match')
-        $attrs = @()
-        if ($s) { $attrs = @($s.Attributes) }
-        $attr = @{}
-        foreach ($a in $attrs) { if (-not $attr.ContainsKey($a.Id)) { $attr[$a.Id] = $a } }
-
-        $letters = ''
-        if ($num -ne '') {
-            $letters = @(Get-Partition -DiskNumber $num -ErrorAction SilentlyContinue |
-                Where-Object { "$($_.DriveLetter)" -match '^[A-Za-z]$' } |
-                ForEach-Object { "$($_.DriveLetter):" }) -join ' '
-        }
-
-        $isSsd = ("$($p.MediaType)" -eq 'SSD') -or ("$($p.BusType)" -eq 'NVMe')
-
-        $temp = $null
-        if ($rel -and $rel.Temperature) { $temp = [int]$rel.Temperature }
-        elseif ($attr[194]) { $temp = $attr[194].RawLow }
-        elseif ($attr[190]) { $temp = $attr[190].RawLow }
-
-        $hours = $null
-        if ($rel -and $rel.PowerOnHours) { $hours = [double]$rel.PowerOnHours }
-        elseif ($attr[9]) { $hours = $attr[9].Raw }
-
-        $cycles = $null
-        if ($attr[12]) { $cycles = $attr[12].Raw }
-        elseif ($rel -and $rel.StartStopCycleCount) { $cycles = [double]$rel.StartStopCycleCount }
-
-        $life = $null
-        if ($isSsd) {
-            if ($rel -and $null -ne $rel.Wear) { $life = 100 - [int]$rel.Wear }
-            elseif ($attr[231]) { $life = $attr[231].Current }
-            elseif ($attr[202]) { $life = 100 - [int]$attr[202].Raw }
-            elseif ($attr[233]) { $life = $attr[233].Current }
-            elseif ($attr[177]) { $life = $attr[177].Current }
-            elseif ($attr[173]) { $life = $attr[173].Current }
-            if ($null -ne $life) { $life = [int]$life; if ($life -lt 0) { $life = 0 }; if ($life -gt 100) { $life = 100 } }
-        }
-
-        # Health assessment: 0 = Good, 1 = Caution, 2 = Bad
-        $level   = 0
-        $reasons = New-Object System.Collections.Generic.List[string]
-        $hs = "$($p.HealthStatus)"
-        if ($hs -eq 'Unhealthy') { $level = 2; $reasons.Add('Windows reports the disk as Unhealthy') }
-        elseif ($hs -eq 'Warning') { if ($level -lt 1) { $level = 1 }; $reasons.Add('Windows reports a warning for this disk') }
-        if ($s -and $s.PredictFailure) { $level = 2; $reasons.Add('SMART predicts a failure') }
-        foreach ($a in $attrs) {
-            if ($a.Threshold -gt 0 -and $a.Current -le $a.Threshold) {
-                $level = 2; $reasons.Add("$($a.Name) is at or below its threshold")
-            }
-        }
-        foreach ($check in @(@(5, 'reallocated sectors'), @(197, 'pending sectors'), @(198, 'uncorrectable sectors'))) {
-            $a = $attr[$check[0]]
-            if ($a -and $a.Raw -gt 0) { if ($level -lt 1) { $level = 1 }; $reasons.Add("$($a.Raw) $($check[1])") }
-        }
-        if ($null -ne $life -and $life -le 10) { if ($level -lt 1) { $level = 1 }; $reasons.Add("Only $life% life remaining") }
-        if ($rel -and $rel.ReadErrorsUncorrected -gt 0) {
-            if ($level -lt 1) { $level = 1 }; $reasons.Add("$($rel.ReadErrorsUncorrected) uncorrected read errors")
-        }
-
-        $status = @('Good', 'Caution', 'Bad')[$level]
-        if ($hs -eq '' -and -not $s -and -not $rel) { $status = 'Unknown' }
-
-        $readErrors  = $null
-        $writeErrors = $null
-        if ($rel) { $readErrors = $rel.ReadErrorsUncorrected; $writeErrors = $rel.WriteErrorsUncorrected }
-
-        $diskInfo = [pscustomobject]@{
-            Number       = $num
-            Model        = "$($p.FriendlyName)".Trim()
-            Serial       = "$($p.SerialNumber)".Trim()
-            Firmware     = "$($p.FirmwareVersion)".Trim()
-            Bus          = "$($p.BusType)"
-            MediaType    = "$($p.MediaType)"
-            Size         = [double]$p.Size
-            Letters      = $letters
-            Temperature  = $temp
-            PowerOnHours = $hours
-            PowerCycles  = $cycles
-            Life         = $life
-            ReadErrors   = $readErrors
-            WriteErrors  = $writeErrors
-            WindowsState = $hs
-            Status       = $status
-            Reasons      = $reasons.ToArray()
-            Attributes   = $attrs
-        }
-        $disks.Add($diskInfo)
+        [void]$disks.Add((Get-OneDiskHealth -Disk $p -Smart $smart -Drives $drives))
     }
-    return $disks
+    return ,$disks.ToArray()
 }
 
 function Format-Size {
@@ -1373,7 +1398,7 @@ foreach ($tool in $Tools) {
             & $t.Action
             Write-Log "Done: $($t.Name)" OK
         } catch {
-            Write-Log "Error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" Error
+            Write-Log "Error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber): $("$($_.InvocationInfo.Line)".Trim()))" Error
         } finally {
             $panel.Enabled = $true
             $form.UseWaitCursor = $false
