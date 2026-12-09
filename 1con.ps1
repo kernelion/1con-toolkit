@@ -705,7 +705,8 @@ function Get-DiskHealth {
     foreach ($p in $phys) {
         [void]$disks.Add((Get-OneDiskHealth -Disk $p -Smart $smart -Drives $drives))
     }
-    return ,$disks.ToArray()
+    # Callers wrap the result in @(), so return the items one by one (not as a single array)
+    return $disks.ToArray()
 }
 
 function Format-Size {
