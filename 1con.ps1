@@ -1636,7 +1636,7 @@ foreach ($tool in $Tools) {
     $btn = New-Object System.Windows.Forms.Button
     $btn.Text   = $tool.Name
     $btn.Tag    = $tool
-    $btn.Width  = 116
+    $btn.Width  = 130
     $btn.Height = 28
     $btn.Font   = New-Object System.Drawing.Font('Segoe UI', 8.5)
     $toolTip.SetToolTip($btn, $tool.Tip)
@@ -1664,21 +1664,21 @@ foreach ($tool in $Tools) {
             $form.UseWaitCursor = $false
         }
     })
-    if ($tool.Option) { $panel.SetFlowBreak($lastControl, $true) }   # tools with an option get their own row
     $panel.Controls.Add($btn)
     $lastControl = $btn
 
+    # Tools with an option get a small "Install" checkbox inside the button (left side)
     if ($tool.Option) {
+        $btn.Padding = New-Object System.Windows.Forms.Padding(14, 0, 0, 0)
         $chk = New-Object System.Windows.Forms.CheckBox
-        $chk.Text     = 'Install'
-        $chk.AutoSize = $true
-        $chk.Font     = New-Object System.Drawing.Font('Segoe UI', 8.5)
-        $chk.Margin   = New-Object System.Windows.Forms.Padding(6, 8, 3, 3)
-        $toolTip.SetToolTip($chk, 'Unticked: only download to the Desktop. Ticked: install and create a desktop shortcut.')
-        $panel.Controls.Add($chk)
-        $panel.SetFlowBreak($chk, $true)
+        $chk.AutoSize  = $false
+        $chk.Size      = New-Object System.Drawing.Size(15, 15)
+        $chk.Location  = New-Object System.Drawing.Point(6, [int](($btn.Height - 15) / 2))
+        $chk.BackColor = [System.Drawing.Color]::Transparent
+        $chk.Cursor    = [System.Windows.Forms.Cursors]::Hand
+        $toolTip.SetToolTip($chk, 'Install: unticked = only download to the Desktop; ticked = install and create a desktop shortcut.')
+        $btn.Controls.Add($chk)
         $tool.CheckBox = $chk
-        $lastControl = $chk
     }
 }
 
