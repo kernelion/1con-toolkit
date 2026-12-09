@@ -1,28 +1,31 @@
 # 1con Toolkit
 
-Εργαλεία συντήρησης Windows με γραφικό περιβάλλον.
+Windows maintenance tools with a simple graphical interface.
 
-## Εκτέλεση
+## Run
 
-Άνοιξε PowerShell και τρέξε:
+Open PowerShell and run:
 
 ```powershell
 irm https://get.1con.eu | iex
 ```
 
-Αν δεν είσαι διαχειριστής, το script ανοίγει μόνο του νέο παράθυρο ως Administrator.
+If you are not running as Administrator, the script opens a new elevated window by itself.
 
-## Λειτουργίες
+## Tools
 
-- **AnyDesk Reset**: σταματά το AnyDesk, το απεγκαθιστά, διαγράφει τους φακέλους
-  `%AppData%\AnyDesk` και `%ProgramData%\AnyDesk` και κατεβάζει την τελευταία έκδοση
-  στην Επιφάνεια εργασίας του συνδεδεμένου χρήστη.
-- **Πληροφορίες συστήματος**: βασικές πληροφορίες για τον υπολογιστή.
+- **AnyDesk Reset**: stops AnyDesk, uninstalls it, deletes the `%AppData%\AnyDesk` and
+  `%ProgramData%\AnyDesk` folders, and downloads the latest version to the signed-in
+  user's Desktop.
+- **System Info**: shows basic information about the computer.
 
-## Τοπική δοκιμή
+## Adding a tool
+
+Write a function in `1con.ps1` and add an entry (Name, Tip, Confirm, Action) to the
+`$Tools` array. A button for it appears automatically.
+
+## Local testing
 
 ```powershell
-Get-Content .\1con.ps1 -Raw -Encoding UTF8 | iex
+Get-Content .\1con.ps1 -Raw | iex
 ```
-
-Το `1con.ps1` πρέπει να μένει αποθηκευμένο σε UTF-8 **χωρίς BOM**.

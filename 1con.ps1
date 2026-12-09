@@ -1,9 +1,9 @@
 <#
     1con Toolkit
-    Εκτέλεση (PowerShell):   irm https://get.1con.eu | iex
+    Run (PowerShell):   irm https://get.1con.eu | iex
 
-    Για να προσθέσεις νέα λειτουργία: γράψε μια function και πρόσθεσέ τη
-    στον πίνακα $Tools (πιο κάτω, στην ενότητα "ΛΙΣΤΑ ΛΕΙΤΟΥΡΓΙΩΝ").
+    To add a new tool: write a function and add an entry to the $Tools
+    array (see the "TOOL LIST" section below).
 #>
 
 & {
@@ -12,22 +12,22 @@ $ScriptUrl = 'https://get.1con.eu'
 $AppTitle  = '1con Toolkit'
 
 # ============================================================================
-#  ΕΛΕΓΧΟΙ ΕΚΚΙΝΗΣΗΣ
+#  STARTUP CHECKS
 # ============================================================================
 
 if ($env:OS -ne 'Windows_NT') {
-    Write-Host 'Το 1con Toolkit τρέχει μόνο σε Windows.' -ForegroundColor Red
+    Write-Host '1con Toolkit runs on Windows only.' -ForegroundColor Red
     return
 }
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host 'Χρειάζονται δικαιώματα διαχειριστή. Ανοίγει νέο παράθυρο ως Administrator...' -ForegroundColor Yellow
+    Write-Host 'Administrator rights are required. Opening a new window as Administrator...' -ForegroundColor Yellow
     $hostExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
     try {
         Start-Process -FilePath $hostExe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"irm '$ScriptUrl' | iex`""
     } catch {
-        Write-Host 'Η εκτέλεση ως διαχειριστής ακυρώθηκε.' -ForegroundColor Red
+        Write-Host 'Elevation was cancelled.' -ForegroundColor Red
     }
     return
 }
@@ -37,7 +37,7 @@ Add-Type -AssemblyName System.Drawing
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 # ============================================================================
-#  ΒΟΗΘΗΤΙΚΕΣ ΣΥΝΑΡΤΗΣΕΙΣ
+#  HELPERS
 # ============================================================================
 
 function Write-Log {
@@ -55,7 +55,7 @@ function Write-Log {
     }
 }
 
-# Περιμένει μέχρι να ισχύσει μια συνθήκη, χωρίς να "παγώνει" το παράθυρο.
+# Waits until a condition is true without freezing the window.
 function Wait-Until {
     param([scriptblock]$Condition, [int]$TimeoutSec = 60)
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -75,8 +75,8 @@ function Invoke-Process {
     return $null
 }
 
-# Βρίσκει τον χρήστη που είναι συνδεδεμένος στον υπολογιστή (όχι απαραίτητα
-# αυτόν που έδωσε τον κωδικό διαχειριστή) και τους φακέλους του.
+# Finds the user signed in at the computer (not necessarily the account that
+# entered the admin password) and that user's folders.
 function Get-TargetUser {
     $current = [Security.Principal.WindowsIdentity]::GetCurrent()
     $target = [pscustomobject]@{
@@ -90,7 +90,7 @@ function Get-TargetUser {
     $account = $null
     try { $account = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName } catch {}
     if (-not $account) {
-        # Π.χ. σε σύνδεση RDP το Win32_ComputerSystem δεν δίνει χρήστη
+        # e.g. over RDP, Win32_ComputerSystem reports no user
         try {
             $owner = Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" -ErrorAction Stop |
                      Select-Object -First 1 | Invoke-CimMethod -MethodName GetOwner
@@ -107,7 +107,7 @@ function Get-TargetUser {
     $profilePath = (Get-CimInstance Win32_UserProfile -Filter "SID='$sid'" -ErrorAction SilentlyContinue).LocalPath
     if (-not $profilePath) { return $target }
 
-    # Διαβάζουμε τους φακέλους του χρήστη από το δικό του registry (καλύπτει και OneDrive\Desktop)
+    # Read the user's folders from their own registry hive (also handles OneDrive\Desktop)
     $shellKey = Get-Item "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" -ErrorAction SilentlyContinue
     $resolve = {
         param($valueName, $default)
@@ -127,29 +127,29 @@ function Get-TargetUser {
     }
 }
 
-# Διαγραφή φακέλου με προστασία: σβήνει μόνο φακέλους που λέγονται AnyDesk*
+# Deletes a folder, with a safeguard: only folders named AnyDesk* are removed.
 function Remove-AnyDeskFolder {
     param([string]$Path)
     if (-not $Path) { return }
     if ((Split-Path $Path -Leaf) -notlike 'AnyDesk*') {
-        Write-Log "Παράλειψη (δεν είναι φάκελος AnyDesk): $Path" Warn
+        Write-Log "Skipped (not an AnyDesk folder): $Path" Warn
         return
     }
     if (-not (Test-Path -LiteralPath $Path)) {
-        Write-Log "Δεν υπάρχει: $Path"
+        Write-Log "Not found: $Path"
         return
     }
     for ($i = 1; $i -le 3; $i++) {
         try {
             Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
-            Write-Log "Διαγράφηκε: $Path" OK
+            Write-Log "Deleted: $Path" OK
             return
         } catch {
             Get-Process -Name 'AnyDesk*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 1
         }
     }
-    Write-Log "Δεν ήταν δυνατή η διαγραφή: $Path" Error
+    Write-Log "Could not delete: $Path" Error
 }
 
 # ============================================================================
@@ -173,24 +173,24 @@ function Get-ExeFromCommand {
 
 function Stop-AnyDesk {
     $services = @(Get-Service -Name 'AnyDesk*' -ErrorAction SilentlyContinue)
-    if ($services.Count -eq 0) { Write-Log 'Δεν βρέθηκε service του AnyDesk.' }
+    if ($services.Count -eq 0) { Write-Log 'No AnyDesk service found.' }
     foreach ($s in $services) {
         if ($s.Status -ne 'Stopped') {
-            Write-Log "Διακοπή service '$($s.Name)'..."
+            Write-Log "Stopping service '$($s.Name)'..."
             try {
                 Stop-Service -Name $s.Name -Force -ErrorAction Stop
-                Write-Log "Το service '$($s.Name)' σταμάτησε." OK
+                Write-Log "Service '$($s.Name)' stopped." OK
             } catch {
-                Write-Log "Αποτυχία διακοπής '$($s.Name)': $($_.Exception.Message)" Warn
+                Write-Log "Failed to stop '$($s.Name)': $($_.Exception.Message)" Warn
             }
         } else {
-            Write-Log "Το service '$($s.Name)' ήταν ήδη σταματημένο."
+            Write-Log "Service '$($s.Name)' was already stopped."
         }
     }
 
     $procs = @(Get-Process -Name 'AnyDesk*' -ErrorAction SilentlyContinue)
     if ($procs.Count -gt 0) {
-        Write-Log "Τερματισμός $($procs.Count) διεργασιών AnyDesk..."
+        Write-Log "Ending $($procs.Count) AnyDesk process(es)..."
         $procs | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
     }
@@ -204,7 +204,7 @@ function Uninstall-AnyDesk {
     ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
 
     if ($installs.Count -eq 0 -and -not $knownExes) {
-        Write-Log 'Το AnyDesk δεν είναι εγκατεστημένο.'
+        Write-Log 'AnyDesk is not installed.'
         return
     }
 
@@ -213,58 +213,58 @@ function Uninstall-AnyDesk {
     foreach ($e in $knownExes) { $installDirs.Add((Split-Path $e -Parent)) }
 
     foreach ($app in $installs) {
-        Write-Log "Βρέθηκε εγκατεστημένο: $($app.DisplayName) $($app.DisplayVersion)"
+        Write-Log "Found installed: $($app.DisplayName) $($app.DisplayVersion)"
         if ($app.InstallLocation) { $installDirs.Add($app.InstallLocation.TrimEnd('\')) }
 
         $cmd = "$($app.UninstallString)"
         if ($app.WindowsInstaller -eq 1 -or $cmd -match 'msiexec') {
             $code = $app.PSChildName
             if ($code -notmatch '^\{.+\}$' -and $cmd -match '(\{[0-9A-Fa-f\-]+\})') { $code = $Matches[1] }
-            Write-Log "Απεγκατάσταση MSI $code ..."
+            Write-Log "Uninstalling MSI $code ..."
             $rc = Invoke-Process -FilePath 'msiexec.exe' -Arguments "/x $code /qn /norestart"
-            Write-Log "msiexec τελείωσε με κωδικό $rc"
+            Write-Log "msiexec finished with exit code $rc"
         } else {
             $exe = Get-ExeFromCommand $cmd
             if (-not $exe -or -not (Test-Path -LiteralPath $exe)) {
-                Write-Log "Δεν βρέθηκε το πρόγραμμα απεγκατάστασης ($cmd)." Warn
+                Write-Log "Uninstaller not found ($cmd)." Warn
                 continue
             }
             $installDirs.Add((Split-Path $exe -Parent))
             $exesUsed.Add($exe)
-            Write-Log 'Σιωπηλή απεγκατάσταση...'
+            Write-Log 'Running silent uninstall...'
             $null = Invoke-Process -FilePath $exe -Arguments '--remove'
         }
     }
 
-    # Εγκατάσταση χωρίς εγγραφή στο registry: χρησιμοποιούμε απευθείας το exe
+    # Installation without a registry entry: use the exe directly
     if ($installs.Count -eq 0) {
         foreach ($e in $knownExes) {
-            Write-Log "Σιωπηλή απεγκατάσταση από $e ..."
+            Write-Log "Running silent uninstall from $e ..."
             $exesUsed.Add($e)
             $null = Invoke-Process -FilePath $e -Arguments '--remove'
         }
     }
 
-    # Το AnyDesk μπορεί να συνεχίσει την απεγκατάσταση σε άλλη διεργασία, οπότε περιμένουμε
+    # AnyDesk may hand the uninstall over to another process, so wait for it
     $gone = Wait-Until -Condition { (Get-AnyDeskInstallations).Count -eq 0 } -TimeoutSec 60
     if (-not $gone) {
-        Write-Log 'Το AnyDesk εμφανίζεται ακόμα εγκατεστημένο, δοκιμή εναλλακτικής εντολής...' Warn
+        Write-Log 'AnyDesk still appears installed, trying an alternative command...' Warn
         foreach ($e in ($exesUsed | Select-Object -Unique)) {
             if (Test-Path -LiteralPath $e) { $null = Invoke-Process -FilePath $e -Arguments '--uninstall --silent' }
         }
         $gone = Wait-Until -Condition { (Get-AnyDeskInstallations).Count -eq 0 } -TimeoutSec 60
     }
 
-    # Καθαρισμός υπολειμμάτων
+    # Clean up leftovers
     Get-Process -Name 'AnyDesk*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     foreach ($s in @(Get-Service -Name 'AnyDesk*' -ErrorAction SilentlyContinue)) {
-        Write-Log "Αφαίρεση service που έμεινε: $($s.Name)"
+        Write-Log "Removing leftover service: $($s.Name)"
         & sc.exe delete $s.Name | Out-Null
     }
     foreach ($d in ($installDirs | Select-Object -Unique)) { Remove-AnyDeskFolder $d }
 
-    if ($gone) { Write-Log 'Το AnyDesk απεγκαταστάθηκε.' OK }
-    else       { Write-Log 'Η απεγκατάσταση ίσως δεν ολοκληρώθηκε πλήρως, έλεγξε στις Εφαρμογές.' Warn }
+    if ($gone) { Write-Log 'AnyDesk was uninstalled.' OK }
+    else       { Write-Log 'The uninstall may not have fully completed; check Installed apps.' Warn }
 }
 
 function Save-LatestAnyDesk {
@@ -275,13 +275,13 @@ function Save-LatestAnyDesk {
     $url  = 'https://download.anydesk.com/AnyDesk.exe'
     $dest = Join-Path $DestinationFolder 'AnyDesk.exe'
 
-    Write-Log "Λήψη από $url ..."
+    Write-Log "Downloading from $url ..."
     $oldPref = $ProgressPreference
-    $ProgressPreference = 'SilentlyContinue'   # πολύ πιο γρήγορη λήψη στο Windows PowerShell 5.1
+    $ProgressPreference = 'SilentlyContinue'   # much faster downloads in Windows PowerShell 5.1
     try {
         Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -ErrorAction Stop
     } catch {
-        Write-Log "Αποτυχία λήψης: $($_.Exception.Message)" Error
+        Write-Log "Download failed: $($_.Exception.Message)" Error
         return
     } finally {
         $ProgressPreference = $oldPref
@@ -289,68 +289,68 @@ function Save-LatestAnyDesk {
 
     $sig = Get-AuthenticodeSignature -FilePath $dest
     if ($sig.Status -eq 'Valid') {
-        Write-Log "Έγκυρη ψηφιακή υπογραφή: $($sig.SignerCertificate.Subject)" OK
+        Write-Log "Valid digital signature: $($sig.SignerCertificate.Subject)" OK
     } else {
-        Write-Log "Προσοχή: η ψηφιακή υπογραφή του αρχείου είναι '$($sig.Status)'." Warn
+        Write-Log "Warning: the file's digital signature status is '$($sig.Status)'." Warn
     }
     $ver = (Get-Item -LiteralPath $dest).VersionInfo.ProductVersion
-    Write-Log "Το AnyDesk $ver αποθηκεύτηκε στο $dest" OK
+    Write-Log "AnyDesk $ver saved to $dest" OK
 }
 
 function Invoke-AnyDeskReset {
     $user = Get-TargetUser
-    Write-Log "Χρήστης: $($user.Name)"
+    Write-Log "User: $($user.Name)"
 
-    Write-Log '--- Βήμα 1/4: Διακοπή AnyDesk ---'
+    Write-Log '--- Step 1/4: Stop AnyDesk ---'
     Stop-AnyDesk
 
-    Write-Log '--- Βήμα 2/4: Απεγκατάσταση ---'
+    Write-Log '--- Step 2/4: Uninstall ---'
     Uninstall-AnyDesk
 
-    Write-Log '--- Βήμα 3/4: Διαγραφή φακέλων AnyDesk ---'
+    Write-Log '--- Step 3/4: Delete AnyDesk folders ---'
     Remove-AnyDeskFolder (Join-Path $user.AppData 'AnyDesk')
-    Remove-AnyDeskFolder (Join-Path $env:ProgramData 'AnyDesk')   # ρυθμίσεις/ID της εγκατεστημένης έκδοσης
+    Remove-AnyDeskFolder (Join-Path $env:ProgramData 'AnyDesk')   # settings/ID of the installed version
 
-    Write-Log '--- Βήμα 4/4: Λήψη τελευταίας έκδοσης στην Επιφάνεια εργασίας ---'
+    Write-Log '--- Step 4/4: Download latest version to the Desktop ---'
     Save-LatestAnyDesk -DestinationFolder $user.Desktop
 }
 
 # ============================================================================
-#  ΑΛΛΕΣ ΛΕΙΤΟΥΡΓΙΕΣ
+#  OTHER TOOLS
 # ============================================================================
 
 function Show-SystemInfo {
     $os = Get-CimInstance Win32_OperatingSystem
     $cs = Get-CimInstance Win32_ComputerSystem
-    Write-Log "Υπολογιστής: $env:COMPUTERNAME"
-    Write-Log "Windows: $($os.Caption) (έκδοση $($os.Version), build $($os.BuildNumber))"
-    Write-Log "Συνδεδεμένος χρήστης: $($cs.UserName)"
-    Write-Log ("Μνήμη RAM: {0} GB" -f [math]::Round($cs.TotalPhysicalMemory / 1GB, 1))
+    Write-Log "Computer: $env:COMPUTERNAME"
+    Write-Log "Windows: $($os.Caption) (version $($os.Version), build $($os.BuildNumber))"
+    Write-Log "Signed-in user: $($cs.UserName)"
+    Write-Log ("RAM: {0} GB" -f [math]::Round($cs.TotalPhysicalMemory / 1GB, 1))
     $ad = Get-AnyDeskInstallations | Select-Object -First 1
-    if ($ad) { Write-Log "AnyDesk: $($ad.DisplayVersion) εγκατεστημένο" } else { Write-Log 'AnyDesk: δεν είναι εγκατεστημένο' }
+    if ($ad) { Write-Log "AnyDesk: $($ad.DisplayVersion) installed" } else { Write-Log 'AnyDesk: not installed' }
 }
 
 # ============================================================================
-#  ΛΙΣΤΑ ΛΕΙΤΟΥΡΓΙΩΝ  (κάθε γραμμή = ένα κουμπί)
+#  TOOL LIST  (each entry = one button)
 # ============================================================================
 
 $Tools = @(
     @{
         Name    = 'AnyDesk Reset'
-        Tip     = 'Σταματά το AnyDesk, το απεγκαθιστά, σβήνει τους φακέλους ρυθμίσεων και κατεβάζει την τελευταία έκδοση στην Επιφάνεια εργασίας.'
-        Confirm = "Θα γίνουν τα εξής:`n`n1. Διακοπή του AnyDesk`n2. Απεγκατάσταση`n3. Διαγραφή του φακέλου AppData\Roaming\AnyDesk (και του ProgramData\AnyDesk)`n4. Λήψη της τελευταίας έκδοσης στην Επιφάνεια εργασίας`n`nΤο AnyDesk θα πάρει νέο ID και θα χαθούν οι ρυθμίσεις του. Συνέχεια;"
+        Tip     = 'Stops AnyDesk, uninstalls it, deletes its settings folders and downloads the latest version to the Desktop.'
+        Confirm = "This will:`n`n1. Stop AnyDesk`n2. Uninstall it`n3. Delete the AppData\Roaming\AnyDesk folder (and ProgramData\AnyDesk)`n4. Download the latest version to the Desktop`n`nAnyDesk will get a new ID and its settings will be lost. Continue?"
         Action  = { Invoke-AnyDeskReset }
     },
     @{
-        Name    = 'Πληροφορίες συστήματος'
-        Tip     = 'Εμφανίζει βασικές πληροφορίες για τον υπολογιστή.'
+        Name    = 'System Info'
+        Tip     = 'Shows basic information about this computer.'
         Confirm = $null
         Action  = { Show-SystemInfo }
     }
 )
 
 # ============================================================================
-#  ΠΑΡΑΘΥΡΟ
+#  WINDOW
 # ============================================================================
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -411,9 +411,9 @@ foreach ($tool in $Tools) {
         Write-Log "===== $($t.Name) ====="
         try {
             & $t.Action
-            Write-Log "Ολοκληρώθηκε: $($t.Name)" OK
+            Write-Log "Done: $($t.Name)" OK
         } catch {
-            Write-Log "Σφάλμα: $($_.Exception.Message)" Error
+            Write-Log "Error: $($_.Exception.Message)" Error
         } finally {
             $panel.Enabled = $true
             $form.UseWaitCursor = $false
@@ -422,13 +422,13 @@ foreach ($tool in $Tools) {
     $panel.Controls.Add($btn)
 }
 
-# Η σειρά έχει σημασία: πρώτα το Fill, μετά το Left
+# Order matters: add the Fill control first, then the Left one
 $form.Controls.Add($LogBox)
 $form.Controls.Add($panel)
 
 $form.Add_Shown({
     $form.Activate()
-    Write-Log "$AppTitle έτοιμο. Διάλεξε μια λειτουργία από αριστερά."
+    Write-Log "$AppTitle ready. Pick a tool on the left."
 })
 
 [void]$form.ShowDialog()
