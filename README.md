@@ -2,7 +2,7 @@
 
 Windows maintenance tools with a simple graphical interface.
 
-Current version: **1.0.0** - see [CHANGELOG.md](CHANGELOG.md).
+Current version: **1.0.1** - see [CHANGELOG.md](CHANGELOG.md).
 
 ## Run
 

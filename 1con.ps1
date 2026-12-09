@@ -1,5 +1,5 @@
 <#
-    1con Toolkit v1.0.0
+    1con Toolkit v1.0.1
     Changelog: https://github.com/kernelion/1con-toolkit/blob/main/CHANGELOG.md
     Run (PowerShell):   irm https://get.1con.eu | iex
 
@@ -11,7 +11,7 @@
 
 $ScriptUrl  = 'https://get.1con.eu'
 $AppTitle   = '1con Toolkit'
-$AppVersion = '1.0.0'   # bump on every change and add an entry to CHANGELOG.md
+$AppVersion = '1.0.1'   # bump on every change and add an entry to CHANGELOG.md
 $HomeUrl    = 'https://1con.eu'
 $UserAgent  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) 1conToolkit'
 $Deg        = [char]0x00B0
@@ -1572,54 +1572,85 @@ $panel.Padding       = New-Object System.Windows.Forms.Padding(12)
 
 $footer = New-Object System.Windows.Forms.Panel
 $footer.Dock   = 'Bottom'
-$footer.Height = 60
+$footer.Height = 64
 
+# Public IP, centered
 $PublicIpLabel = New-Object System.Windows.Forms.Label
 $PublicIpLabel.Text      = 'Public IP: checking...'
-$PublicIpLabel.AutoSize  = $true
-$PublicIpLabel.Location  = New-Object System.Drawing.Point(15, 6)
+$PublicIpLabel.AutoSize  = $false
+$PublicIpLabel.Dock      = 'Top'
+$PublicIpLabel.Height    = 26
+$PublicIpLabel.TextAlign = 'MiddleCenter'
 $PublicIpLabel.ForeColor = [System.Drawing.Color]::DimGray
-$footer.Controls.Add($PublicIpLabel)
 
-$poweredBy = New-Object System.Windows.Forms.LinkLabel
-$poweredBy.Text             = 'Powered by 1con'
-$poweredBy.AutoSize         = $true
-$poweredBy.Location         = New-Object System.Drawing.Point(15, 30)
-$poweredBy.Font             = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
-$poweredBy.LinkArea         = New-Object System.Windows.Forms.LinkArea(0, $poweredBy.Text.Length)
-$poweredBy.LinkBehavior     = [System.Windows.Forms.LinkBehavior]::NeverUnderline
-$poweredBy.LinkColor        = $BrandRed
-$poweredBy.ActiveLinkColor  = $BrandRed
-$poweredBy.VisitedLinkColor = $BrandRed
-$poweredBy.Cursor           = [System.Windows.Forms.Cursors]::Hand
-$poweredBy.Add_LinkClicked({ Open-Url $HomeUrl })
-$footer.Controls.Add($poweredBy)
+# "Powered by <1con logo>", centered; the red text "1con" shows until the logo has loaded
+$poweredRow = New-Object System.Windows.Forms.FlowLayoutPanel
+$poweredRow.AutoSize      = $true
+$poweredRow.AutoSizeMode  = 'GrowAndShrink'
+$poweredRow.WrapContents  = $false
+$poweredRow.FlowDirection = 'LeftToRight'
+$poweredRow.Cursor        = [System.Windows.Forms.Cursors]::Hand
 
-# Header row: small logo, title and version on one line (the logo stays hidden until it has loaded)
+$poweredText = New-Object System.Windows.Forms.Label
+$poweredText.Text      = 'Powered by'
+$poweredText.AutoSize  = $true
+$poweredText.ForeColor = [System.Drawing.Color]::DimGray
+$poweredText.Margin    = New-Object System.Windows.Forms.Padding(0, 5, 2, 0)
+$poweredText.Cursor    = [System.Windows.Forms.Cursors]::Hand
+$poweredRow.Controls.Add($poweredText)
+
+$brandText = New-Object System.Windows.Forms.Label
+$brandText.Text      = '1con'
+$brandText.AutoSize  = $true
+$brandText.Font      = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+$brandText.ForeColor = $BrandRed
+$brandText.Margin    = New-Object System.Windows.Forms.Padding(0, 3, 0, 0)
+$brandText.Cursor    = [System.Windows.Forms.Cursors]::Hand
+$poweredRow.Controls.Add($brandText)
+
 $logo = New-Object System.Windows.Forms.PictureBox
-$logo.Size     = New-Object System.Drawing.Size(73, 30)
+$logo.Size     = New-Object System.Drawing.Size(58, 24)
 $logo.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
-$logo.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 6, 10)
+$logo.Margin   = New-Object System.Windows.Forms.Padding(0, 0, 0, 0)
 $logo.Visible  = $false
 $logo.Cursor   = [System.Windows.Forms.Cursors]::Hand
-$logo.Add_Click({ Open-Url $HomeUrl })
-$toolTipLogo = New-Object System.Windows.Forms.ToolTip
-$toolTipLogo.SetToolTip($logo, $HomeUrl)
-$panel.Controls.Add($logo)
+$poweredRow.Controls.Add($logo)
+
+$toolTipBrand = New-Object System.Windows.Forms.ToolTip
+foreach ($c in @($poweredRow, $poweredText, $brandText, $logo)) {
+    $c.Add_Click({ Open-Url $HomeUrl })
+    $toolTipBrand.SetToolTip($c, $HomeUrl)
+}
+
+$footer.Controls.Add($poweredRow)
+$footer.Controls.Add($PublicIpLabel)
+$footer.Tag = $poweredRow
+
+# Keeps the "Powered by" row centered under the public IP
+function Update-FooterLayout {
+    $row = $footer.Tag
+    $row.PerformLayout()
+    $row.Left = [int][math]::Max(0, ($footer.ClientSize.Width - $row.Width) / 2)
+    $row.Top  = 28
+}
+$footer.Add_Resize({ Update-FooterLayout })
+
+# Header row: title and version on one line
 
 $header = New-Object System.Windows.Forms.Label
 $header.Text     = $AppTitle
-$header.Font     = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
-$header.AutoSize = $true
-$header.Margin   = New-Object System.Windows.Forms.Padding(0, 6, 0, 10)
+$header.Font      = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+$header.ForeColor = [System.Drawing.Color]::Black
+$header.AutoSize  = $true
+$header.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 0, 10)
 $panel.Controls.Add($header)
 
 $versionLabel = New-Object System.Windows.Forms.Label
 $versionLabel.Text      = "v$AppVersion"
 $versionLabel.Font      = New-Object System.Drawing.Font('Segoe UI', 8.5)
-$versionLabel.ForeColor = [System.Drawing.Color]::DimGray
+$versionLabel.ForeColor = [System.Drawing.Color]::Black
 $versionLabel.AutoSize  = $true
-$versionLabel.Margin    = New-Object System.Windows.Forms.Padding(2, 9, 3, 10)
+$versionLabel.Margin    = New-Object System.Windows.Forms.Padding(2, 3, 3, 10)
 $panel.Controls.Add($versionLabel)
 $panel.SetFlowBreak($versionLabel, $true)
 
@@ -1714,9 +1745,10 @@ $form.Add_Shown({
     $form.Activate()
     Write-Log "$AppTitle v$AppVersion ready. Pick a tool on the left."
 
-    # Branding: logo above the title and the 1con icon on the window
+    # Branding: logo in the "Powered by" footer and the 1con icon on the window
     $img = Get-BrandImage -Url $LogoUrl -CacheName '1con-logo.png'
-    if ($img) { $logo.Image = $img; $logo.Visible = $true }
+    if ($img) { $logo.Image = $img; $logo.Visible = $true; $brandText.Visible = $false }
+    Update-FooterLayout
     $iconImg = Get-BrandImage -Url $IconUrl -CacheName '1con-icon.png'
     if ($iconImg) {
         try { $form.Icon = [System.Drawing.Icon]::FromHandle((New-Object System.Drawing.Bitmap($iconImg, 32, 32)).GetHicon()) } catch {}
