@@ -387,7 +387,9 @@ function Start-ExternalScript {
     Write-Log "Launching $Name in a new window..."
     Write-Log "Command: $Command"
     try {
-        Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -Command `"$Command`"" -ErrorAction Stop
+        # -EncodedCommand avoids any quoting problems with the command text
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command))
+        Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -EncodedCommand $encoded" -ErrorAction Stop
         Write-Log "$Name started. Follow its own window." OK
     } catch {
         Write-Log "Could not start $Name : $($_.Exception.Message)" Error
@@ -426,6 +428,13 @@ $Tools = @(
         Tip     = 'Opens Sycnex''s Windows10Debloater GUI in a new window (git.io/debloat).'
         Confirm = $null
         Action  = { Start-ExternalScript -Name 'Windows10Debloater' -Command 'iwr -useb https://git.io/debloat | iex' }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'Win11Debloat'
+        Tip     = 'Opens Raphire''s Win11Debloat in a new window (debloat.raphi.re). Actively maintained, works on Windows 10 and 11.'
+        Confirm = $null
+        Action  = { Start-ExternalScript -Name 'Win11Debloat' -Command '& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))' }
     }
 )
 

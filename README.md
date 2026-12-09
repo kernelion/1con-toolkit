@@ -26,6 +26,7 @@ Each one opens in its own PowerShell window:
 
 - **Chris Titus WinUtil**: `iwr -useb https://christitus.com/win | iex`
 - **Windows10Debloater**: `iwr -useb https://git.io/debloat | iex`
+- **Win11Debloat**: `& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))`
 
 ## Adding a tool
 
