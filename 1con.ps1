@@ -319,6 +319,37 @@ function Invoke-AnyDeskReset {
 #  OTHER TOOLS
 # ============================================================================
 
+function Get-LocalIPv4 {
+    # Prefer adapters that are up and have a default gateway (the ones actually in use)
+    $result = @()
+    try {
+        $result = @(Get-NetIPConfiguration -ErrorAction Stop |
+            Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+            ForEach-Object {
+                foreach ($ip in $_.IPv4Address) {
+                    [pscustomobject]@{ Address = $ip.IPAddress; Adapter = $_.InterfaceAlias; Gateway = $_.IPv4DefaultGateway.NextHop }
+                }
+            })
+    } catch {}
+    if ($result.Count -eq 0) {
+        $result = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
+            ForEach-Object { [pscustomobject]@{ Address = $_.IPAddress; Adapter = $_.InterfaceAlias; Gateway = $null } })
+    }
+    return $result
+}
+
+function Get-PublicIP {
+    $services = @('https://api.ipify.org', 'https://ifconfig.me/ip', 'https://icanhazip.com')
+    foreach ($url in $services) {
+        try {
+            $ip = (Invoke-RestMethod -Uri $url -TimeoutSec 5 -UseBasicParsing -ErrorAction Stop).ToString().Trim()
+            if ($ip -match '^[0-9a-fA-F\.:]+$') { return $ip }
+        } catch {}
+    }
+    return $null
+}
+
 function Show-SystemInfo {
     $os = Get-CimInstance Win32_OperatingSystem
     $cs = Get-CimInstance Win32_ComputerSystem
@@ -326,8 +357,41 @@ function Show-SystemInfo {
     Write-Log "Windows: $($os.Caption) (version $($os.Version), build $($os.BuildNumber))"
     Write-Log "Signed-in user: $($cs.UserName)"
     Write-Log ("RAM: {0} GB" -f [math]::Round($cs.TotalPhysicalMemory / 1GB, 1))
+
+    $local = @(Get-LocalIPv4)
+    if ($local.Count -eq 0) {
+        Write-Log 'Internal IP: not found' Warn
+    } else {
+        foreach ($l in $local) {
+            $gw = if ($l.Gateway) { ", gateway $($l.Gateway)" } else { '' }
+            Write-Log "Internal IP: $($l.Address) ($($l.Adapter)$gw)"
+        }
+    }
+
+    Write-Log 'Public IP: checking...'
+    $public = Get-PublicIP
+    if ($public) { Write-Log "Public IP: $public" } else { Write-Log 'Public IP: could not be determined (no internet?)' Warn }
+
     $ad = Get-AnyDeskInstallations | Select-Object -First 1
     if ($ad) { Write-Log "AnyDesk: $($ad.DisplayVersion) installed" } else { Write-Log 'AnyDesk: not installed' }
+}
+
+# ============================================================================
+#  EXTERNAL SCRIPTS
+# ============================================================================
+
+# Runs a third-party script in its own Windows PowerShell window, so the
+# toolkit stays responsive. The new window inherits Administrator rights.
+function Start-ExternalScript {
+    param([string]$Name, [string]$Command)
+    Write-Log "Launching $Name in a new window..."
+    Write-Log "Command: $Command"
+    try {
+        Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -Command `"$Command`"" -ErrorAction Stop
+        Write-Log "$Name started. Follow its own window." OK
+    } catch {
+        Write-Log "Could not start $Name : $($_.Exception.Message)" Error
+    }
 }
 
 # ============================================================================
@@ -336,16 +400,32 @@ function Show-SystemInfo {
 
 $Tools = @(
     @{
+        Group   = 'Tools'
         Name    = 'AnyDesk Reset'
         Tip     = 'Stops AnyDesk, uninstalls it, deletes its settings folders and downloads the latest version to the Desktop.'
         Confirm = "This will:`n`n1. Stop AnyDesk`n2. Uninstall it`n3. Delete the AppData\Roaming\AnyDesk folder (and ProgramData\AnyDesk)`n4. Download the latest version to the Desktop`n`nAnyDesk will get a new ID and its settings will be lost. Continue?"
         Action  = { Invoke-AnyDeskReset }
     },
     @{
+        Group   = 'Tools'
         Name    = 'System Info'
-        Tip     = 'Shows basic information about this computer.'
+        Tip     = 'Shows basic information about this computer, including internal and public IP.'
         Confirm = $null
         Action  = { Show-SystemInfo }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'Chris Titus WinUtil'
+        Tip     = 'Opens Chris Titus Tech''s Windows Utility in a new window (christitus.com/win).'
+        Confirm = $null
+        Action  = { Start-ExternalScript -Name 'Chris Titus WinUtil' -Command 'iwr -useb https://christitus.com/win | iex' }
+    },
+    @{
+        Group   = 'External tools'
+        Name    = 'Windows10Debloater'
+        Tip     = 'Opens Sycnex''s Windows10Debloater GUI in a new window (git.io/debloat).'
+        Confirm = $null
+        Action  = { Start-ExternalScript -Name 'Windows10Debloater' -Command 'iwr -useb https://git.io/debloat | iex' }
     }
 )
 
@@ -387,8 +467,21 @@ $header.Margin   = New-Object System.Windows.Forms.Padding(3, 0, 3, 14)
 $panel.Controls.Add($header)
 
 $toolTip = New-Object System.Windows.Forms.ToolTip
+$lastGroup = $null
 
 foreach ($tool in $Tools) {
+    if ($tool.Group -and $tool.Group -ne $lastGroup) {
+        $groupLabel = New-Object System.Windows.Forms.Label
+        $groupLabel.Text      = $tool.Group.ToUpper()
+        $groupLabel.Font      = New-Object System.Drawing.Font('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
+        $groupLabel.ForeColor = [System.Drawing.Color]::DimGray
+        $groupLabel.AutoSize  = $true
+        $topMargin = if ($lastGroup) { 16 } else { 0 }
+        $groupLabel.Margin    = New-Object System.Windows.Forms.Padding(3, $topMargin, 3, 4)
+        $panel.Controls.Add($groupLabel)
+        $lastGroup = $tool.Group
+    }
+
     $btn = New-Object System.Windows.Forms.Button
     $btn.Text   = $tool.Name
     $btn.Width  = 236

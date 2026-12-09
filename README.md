@@ -17,7 +17,15 @@ If you are not running as Administrator, the script opens a new elevated window 
 - **AnyDesk Reset**: stops AnyDesk, uninstalls it, deletes the `%AppData%\AnyDesk` and
   `%ProgramData%\AnyDesk` folders, and downloads the latest version to the signed-in
   user's Desktop.
-- **System Info**: shows basic information about the computer.
+- **System Info**: shows basic information about the computer, including its internal
+  and public IP address.
+
+### External tools
+
+Each one opens in its own PowerShell window:
+
+- **Chris Titus WinUtil**: `iwr -useb https://christitus.com/win | iex`
+- **Windows10Debloater**: `iwr -useb https://git.io/debloat | iex`
 
 ## Adding a tool
 
