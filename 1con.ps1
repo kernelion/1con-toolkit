@@ -48,10 +48,12 @@ function Write-Log {
     $prefix = @{ Info = '[*]'; OK = '[+]'; Warn = '[!]'; Error = '[x]' }[$Level]
     $color  = @{ Info = 'Gray'; OK = 'Green'; Warn = 'Yellow'; Error = 'Red' }[$Level]
     $line   = '{0} {1} {2}' -f (Get-Date -Format 'HH:mm:ss'), $prefix, $Message
-    Write-Host $line -ForegroundColor $color
-    if ($LogBox) {
+    # Once the window is open, messages go only to its log box, not to the console
+    if ($LogBox -and -not $LogBox.IsDisposed) {
         $LogBox.AppendText($line + [Environment]::NewLine)
         [System.Windows.Forms.Application]::DoEvents()
+    } else {
+        Write-Host $line -ForegroundColor $color
     }
 }
 
