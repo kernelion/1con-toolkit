@@ -22,13 +22,13 @@ Each script opens in its own PowerShell window:
 - **Win10Debloat**: `iwr -useb https://git.io/debloat | iex`
 - **Win11Debloat**: `& ([scriptblock]::Create((irm "https://debloat.raphi.re/")))`
 - **BentoPDF**: opens the BentoPDF tools (bentopdf.com) in the browser.
+- **Ninite**: opens ninite.com in the browser.
 
-### Install
+### Install-Download
 
-- **Install Apps**: downloads and silently installs the latest Google Chrome, Mozilla
+- **Auto Install Apps**: downloads and silently installs the latest Google Chrome, Mozilla
   Firefox, Notepad++, 7-Zip, WinRAR and BleachBit (Ninite-style). You can untick the
   ones you don't want. Installers are checked for a valid digital signature before running.
-- **Open Ninite**: opens ninite.com in the browser.
 - **CrystalDiskInfo**: downloads and silently installs the latest CrystalDiskInfo.
 - **GSmartControl**: downloads and silently installs the latest GSmartControl.
 - **Zenmap**: downloads the latest Nmap (includes Zenmap) and starts its setup wizard
@@ -36,6 +36,8 @@ Each script opens in its own PowerShell window:
 - **Adv. IP Scanner**: downloads and silently installs the latest Advanced IP Scanner
   (only if validly signed).
 - **OCCT**: opens the OCCT download page (the free Personal edition is for personal use only).
+- **RustDesk**: downloads the latest RustDesk (64-bit) to the Desktop.
+- **HopToDesk**: downloads the latest HopToDesk (64-bit) to the Desktop.
 
 ### Tools
 

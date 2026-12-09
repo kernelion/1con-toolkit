@@ -419,6 +419,30 @@ function Save-LatestAnyDesk {
     Write-Log "AnyDesk $ver saved to $dest" OK
 }
 
+# Downloads a program to the signed-in user's Desktop (no installation).
+function Save-ToDesktop {
+    param([string]$Name, [scriptblock]$Resolve)
+    $user = Get-TargetUser
+    $folder = $user.Desktop
+    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+    try {
+        $info = & $Resolve
+        $ver = ''
+        if ($info.Version) { $ver = " $($info.Version)" }
+        $dest = Join-Path $folder $info.File
+        Write-Log "Downloading $Name$ver ..."
+        Invoke-Download -Url $info.Url -OutFile $dest
+        if (-not (Test-InstallerFile $dest)) {
+            Remove-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+            throw 'The download is not a program file (the site returned a web page)'
+        }
+        [void](Test-FileSignature $dest)
+        Write-Log "$Name$ver saved to $dest" OK
+    } catch {
+        Write-Log "$Name : $($_.Exception.Message)" Error
+    }
+}
+
 function Invoke-AnyDeskReset {
     $user = Get-TargetUser
     Write-Log "User: $($user.Name)"
@@ -1335,49 +1359,49 @@ $Tools = @(
         Action  = { Write-Log 'Opening https://www.bentopdf.com/#tools-header ...'; Open-Url 'https://www.bentopdf.com/#tools-header' }
     },
     @{
-        Group   = 'Install'
-        Name    = 'Install Apps'
-        Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip, WinRAR and BleachBit.'
-        Confirm = $null
-        Action  = { Invoke-AppInstaller }
-    },
-    @{
-        Group   = 'Install'
-        Name    = 'Open Ninite'
+        Group   = 'External tools'
+        Name    = 'Ninite'
         Tip     = 'Opens ninite.com in your browser.'
         Confirm = $null
         Action  = { Write-Log 'Opening https://ninite.com/ ...'; Open-Url 'https://ninite.com/' }
     },
     @{
-        Group   = 'Install'
+        Group   = 'Install-Download'
+        Name    = 'Auto Install Apps'
+        Tip     = 'Downloads and silently installs the latest Chrome, Firefox, Notepad++, 7-Zip, WinRAR and BleachBit.'
+        Confirm = $null
+        Action  = { Invoke-AppInstaller }
+    },
+    @{
+        Group   = 'Install-Download'
         Name    = 'CrystalDiskInfo'
         Tip     = 'Downloads and silently installs the latest CrystalDiskInfo (disk health / SMART).'
         Confirm = $null
         Action  = { Install-Apps -Apps @($ToolCatalog.CrystalDiskInfo) }
     },
     @{
-        Group   = 'Install'
+        Group   = 'Install-Download'
         Name    = 'GSmartControl'
         Tip     = 'Downloads and silently installs the latest GSmartControl (detailed SMART data and self-tests).'
         Confirm = $null
         Action  = { Install-Apps -Apps @($ToolCatalog.GSmartControl) }
     },
     @{
-        Group   = 'Install'
+        Group   = 'Install-Download'
         Name    = 'Zenmap'
         Tip     = 'Downloads the latest Nmap (includes Zenmap) and starts its setup wizard. Nmap does not allow silent install in the free version.'
         Confirm = $null
         Action  = { Install-Apps -Apps @($ToolCatalog.Zenmap) }
     },
     @{
-        Group   = 'Install'
+        Group   = 'Install-Download'
         Name    = 'Adv. IP Scanner'
         Tip     = 'Downloads and silently installs the latest Advanced IP Scanner from advanced-ip-scanner.com.'
         Confirm = $null
         Action  = { Install-Apps -Apps @($ToolCatalog.AdvIPScanner) }
     },
     @{
-        Group   = 'Install'
+        Group   = 'Install-Download'
         Name    = 'OCCT'
         Tip     = 'Opens the OCCT download page. The free Personal edition may not be used in a business environment.'
         Confirm = $null
@@ -1386,6 +1410,20 @@ $Tools = @(
             Write-Log 'Note: OCCT Personal is free for personal use only; business use needs a Pro/Enterprise license.' Warn
             Open-Url 'https://www.ocbase.com/download'
         }
+    },
+    @{
+        Group   = 'Install-Download'
+        Name    = 'RustDesk'
+        Tip     = 'Downloads the latest RustDesk (64-bit) from its official GitHub to the Desktop.'
+        Confirm = $null
+        Action  = { Save-ToDesktop -Name 'RustDesk' -Resolve { Get-GitHubLatestAsset -Repo 'rustdesk/rustdesk' -Pattern '^rustdesk-[\d\.]+-x86_64\.exe$' } }
+    },
+    @{
+        Group   = 'Install-Download'
+        Name    = 'HopToDesk'
+        Tip     = 'Downloads the latest HopToDesk (64-bit) from hoptodesk.com to the Desktop.'
+        Confirm = $null
+        Action  = { Save-ToDesktop -Name 'HopToDesk' -Resolve { @{ Url = 'https://dl.hoptodesk.com/HopToDesk64.exe'; File = 'HopToDesk.exe' } } }
     },
     @{
         Group   = 'Tools'
