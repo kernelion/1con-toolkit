@@ -4,6 +4,14 @@ All notable changes to 1con Toolkit are listed here.
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 New features raise MINOR, fixes and small visual changes raise PATCH.
 
+## [1.1.0] - 2026-12-16
+
+- New **Power Optimized** button in Tools. It creates and activates the "1con Optimized" power plan
+  (from Ultimate Performance, or High performance): never sleep or hibernate, display off after
+  15 minutes, hard disk never off, power button shuts down, sleep button does nothing, wireless,
+  USB selective suspend, PCI Express, processor (100%) and Intel graphics set for maximum
+  performance, hibernation off, Sleep removed from the power menu (Lock kept).
+
 ## [1.0.1] - 2026-12-09
 
 - Top of the menu shows only "1con Toolkit" and the version, in black.

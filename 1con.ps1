@@ -1,5 +1,5 @@
 <#
-    1con Toolkit v1.0.1
+    1con Toolkit v1.1.0
     Changelog: https://github.com/kernelion/1con-toolkit/blob/main/CHANGELOG.md
     Run (PowerShell):   irm https://get.1con.eu | iex
 
@@ -11,7 +11,7 @@
 
 $ScriptUrl  = 'https://get.1con.eu'
 $AppTitle   = '1con Toolkit'
-$AppVersion = '1.0.1'   # bump on every change and add an entry to CHANGELOG.md
+$AppVersion = '1.1.0'   # bump on every change and add an entry to CHANGELOG.md
 $HomeUrl    = 'https://1con.eu'
 $UserAgent  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) 1conToolkit'
 $Deg        = [char]0x00B0
@@ -1359,6 +1359,107 @@ function Invoke-AppInstaller {
     Install-Apps -Apps $choice.Apps -Shortcut:$choice.Shortcut
 }
 
+# ============================================================================
+#  POWER SETTINGS
+# ============================================================================
+
+# Runs powercfg and returns $true if it succeeded (its output is localized, so only GUIDs are parsed).
+function Invoke-PowerCfg {
+    param([string[]]$Arguments)
+    $null = & powercfg.exe @Arguments 2>&1
+    return ($LASTEXITCODE -eq 0)
+}
+
+# Finds or creates the "1con Optimized" power plan and returns its GUID.
+function Get-OptimizedPowerPlan {
+    $planName = '1con Optimized'
+    $guidRx   = '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})'
+    $list     = @(& powercfg.exe /list 2>$null)
+
+    $existing = $list | Where-Object { $_ -match "$guidRx\s+\($([regex]::Escape($planName))\)" } | Select-Object -First 1
+    if ($existing) {
+        $null = $existing -match $guidRx
+        Write-Log "Using the existing '$planName' power plan."
+        return $Matches[1]
+    }
+
+    # Start from Ultimate Performance, then High performance; on PCs that have neither
+    # (e.g. Modern Standby laptops) the active plan is changed instead.
+    $bases = @(
+        @{ Name = 'Ultimate Performance'; Guid = 'e9a42b02-d5df-448d-aa00-03f14749eb61' },
+        @{ Name = 'High performance';     Guid = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' }
+    )
+    $newGuid = $null
+    foreach ($base in $bases) {
+        if (-not $newGuid) {
+            $out = (& powercfg.exe /duplicatescheme $base.Guid 2>&1) -join ' '
+            if ($LASTEXITCODE -eq 0 -and $out -match $guidRx) {
+                $newGuid = $Matches[1]
+                Write-Log "Created '$planName' from the $($base.Name) plan." OK
+            }
+        }
+    }
+    if ($newGuid) {
+        [void](Invoke-PowerCfg @('/changename', $newGuid, $planName, 'Created by 1con Toolkit: no sleep, maximum performance'))
+        return $newGuid
+    }
+
+    $active = (& powercfg.exe /getactivescheme 2>$null) -join ' '
+    if ($active -match $guidRx) {
+        Write-Log 'This PC has no Ultimate/High performance plan; changing the active plan instead.' Warn
+        return $Matches[1]
+    }
+    return $null
+}
+
+function Set-OptimizedPower {
+    $plan = Get-OptimizedPowerPlan
+    if (-not $plan) { Write-Log 'Could not find or create a power plan.' Error; return }
+
+    # Subgroup, setting, value (same on AC and battery), description.
+    # Aliases are used where powercfg has them; GUIDs for the rest.
+    $settings = @(
+        @('SUB_VIDEO',      'VIDEOIDLE',      900, 'Turn off the display after 15 minutes'),
+        @('SUB_SLEEP',      'STANDBYIDLE',    0,   'Sleep after: Never'),
+        @('SUB_SLEEP',      'HIBERNATEIDLE',  0,   'Hibernate after: Never'),
+        @('SUB_SLEEP',      'HYBRIDSLEEP',    0,   'Hybrid sleep: Off'),
+        @('SUB_DISK',       'DISKIDLE',       0,   'Turn off hard disk after: Never'),
+        @('19cbb8fa-5279-450e-9fac-8a3d5fedd0c1', '12bbebe6-58d6-4636-95bb-3217ef867c1a', 0, 'Wireless adapter: Maximum performance'),
+        @('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0, 'USB selective suspend: Disabled'),
+        @('SUB_PCIEXPRESS', 'ASPM',           0,   'PCI Express link state power management: Off'),
+        @('SUB_PROCESSOR',  'PROCTHROTTLEMIN', 100, 'Minimum processor state: 100%'),
+        @('SUB_PROCESSOR',  'PROCTHROTTLEMAX', 100, 'Maximum processor state: 100%'),
+        @('44f3beca-a7c0-460e-9df2-bb8b99e0cba6', '3619c3f2-afb2-4afc-b0e9-e7fef372de36', 2, 'Intel Graphics power plan: Maximum performance'),
+        @('SUB_BUTTONS',    'PBUTTONACTION',  3,   'Power button: Shut down'),
+        @('SUB_BUTTONS',    'SBUTTONACTION',  0,   'Sleep button: Do nothing')
+    )
+    foreach ($st in $settings) {
+        $okAc = Invoke-PowerCfg @('/setacvalueindex', $plan, $st[0], $st[1], "$($st[2])")
+        $okDc = Invoke-PowerCfg @('/setdcvalueindex', $plan, $st[0], $st[1], "$($st[2])")
+        if ($okAc -or $okDc) { Write-Log $st[3] OK }
+        else { Write-Log "$($st[3]): not available on this computer (skipped)" }
+    }
+
+    if (Invoke-PowerCfg @('/setactive', $plan)) { Write-Log "'1con Optimized' is now the active power plan." OK }
+    else { Write-Log 'Could not activate the power plan.' Error }
+
+    # No sleep anywhere: turn hibernation off (also removes hiberfil.sys and Fast Startup)
+    if (Invoke-PowerCfg @('/hibernate', 'off')) { Write-Log 'Hibernation: Off' OK }
+    else { Write-Log 'Could not turn hibernation off.' Warn }
+
+    # Shutdown settings in Control Panel: Sleep not shown in the power menu, Lock shown
+    $flyout = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings'
+    try {
+        if (-not (Test-Path $flyout)) { New-Item -Path $flyout -Force | Out-Null }
+        Set-ItemProperty -Path $flyout -Name 'ShowSleepOption'     -Value 0 -Type DWord
+        Set-ItemProperty -Path $flyout -Name 'ShowHibernateOption' -Value 0 -Type DWord
+        Set-ItemProperty -Path $flyout -Name 'ShowLockOption'      -Value 1 -Type DWord
+        Write-Log 'Power menu: Sleep hidden, Lock shown' OK
+    } catch {
+        Write-Log "Could not change the power menu options: $($_.Exception.Message)" Warn
+    }
+}
+
 # Opens the PowerShell command history (PSReadLine) of the signed-in user in Notepad.
 function Open-PSHistory {
     $relative = 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
@@ -1533,6 +1634,13 @@ $Tools = @(
         Tip     = 'Opens Network Connections (ncpa.cpl).'
         Confirm = $null
         Action  = { Write-Log 'Opening ncpa.cpl ...'; Start-Process -FilePath 'control.exe' -ArgumentList 'ncpa.cpl' }
+    },
+    @{
+        Group   = 'Tools'
+        Name    = 'Power Optimized'
+        Tip     = 'Creates and activates the "1con Optimized" power plan: never sleep, power button shuts down, sleep button does nothing, maximum performance.'
+        Confirm = "This will create and activate the '1con Optimized' power plan:`n`n- Sleep, hibernate and hybrid sleep: Never / Off`n- Display off after 15 minutes, hard disk: Never`n- Power button: Shut down, Sleep button: Do nothing`n- Wireless, USB, PCI Express, processor and Intel graphics: maximum performance`n- Hibernation off (also turns off Fast Startup)`n- Sleep removed from the power menu, Lock kept`n`nContinue?"
+        Action  = { Set-OptimizedPower }
     }
 )
 
