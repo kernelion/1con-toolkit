@@ -4,6 +4,10 @@ All notable changes to 1con Toolkit are listed here.
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 New features raise MINOR, fixes and small visual changes raise PATCH.
 
+## [1.1.1] - 2026-12-17
+
+- Power Optimized: closing the lid on laptops does nothing (on power and on battery).
+
 ## [1.1.0] - 2026-12-16
 
 - New **Power Optimized** button in Tools. It creates and activates the "1con Optimized" power plan

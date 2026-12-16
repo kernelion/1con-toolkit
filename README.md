@@ -2,7 +2,7 @@
 
 Windows maintenance tools with a simple graphical interface.
 
-Current version: **1.1.0** - see [CHANGELOG.md](CHANGELOG.md).
+Current version: **1.1.1** - see [CHANGELOG.md](CHANGELOG.md).
 
 ## Run
 
@@ -59,7 +59,7 @@ Each script opens in its own PowerShell window:
   (`%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt`) in Notepad.
 - **Network Adapters**: opens Network Connections (`ncpa.cpl`).
 - **Power Optimized**: creates and activates the "1con Optimized" power plan (never sleep,
-  power button shuts down, sleep button does nothing, maximum performance, hibernation off).
+  power button shuts down, sleep button and lid do nothing, maximum performance, hibernation off).
 
 ## Adding a tool
 

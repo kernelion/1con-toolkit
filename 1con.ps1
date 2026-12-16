@@ -1,5 +1,5 @@
 <#
-    1con Toolkit v1.1.0
+    1con Toolkit v1.1.1
     Changelog: https://github.com/kernelion/1con-toolkit/blob/main/CHANGELOG.md
     Run (PowerShell):   irm https://get.1con.eu | iex
 
@@ -11,7 +11,7 @@
 
 $ScriptUrl  = 'https://get.1con.eu'
 $AppTitle   = '1con Toolkit'
-$AppVersion = '1.1.0'   # bump on every change and add an entry to CHANGELOG.md
+$AppVersion = '1.1.1'   # bump on every change and add an entry to CHANGELOG.md
 $HomeUrl    = 'https://1con.eu'
 $UserAgent  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) 1conToolkit'
 $Deg        = [char]0x00B0
@@ -1431,7 +1431,8 @@ function Set-OptimizedPower {
         @('SUB_PROCESSOR',  'PROCTHROTTLEMAX', 100, 'Maximum processor state: 100%'),
         @('44f3beca-a7c0-460e-9df2-bb8b99e0cba6', '3619c3f2-afb2-4afc-b0e9-e7fef372de36', 2, 'Intel Graphics power plan: Maximum performance'),
         @('SUB_BUTTONS',    'PBUTTONACTION',  3,   'Power button: Shut down'),
-        @('SUB_BUTTONS',    'SBUTTONACTION',  0,   'Sleep button: Do nothing')
+        @('SUB_BUTTONS',    'SBUTTONACTION',  0,   'Sleep button: Do nothing'),
+        @('SUB_BUTTONS',    'LIDACTION',      0,   'Closing the lid (laptops): Do nothing')
     )
     foreach ($st in $settings) {
         $okAc = Invoke-PowerCfg @('/setacvalueindex', $plan, $st[0], $st[1], "$($st[2])")
@@ -1638,8 +1639,8 @@ $Tools = @(
     @{
         Group   = 'Tools'
         Name    = 'Power Optimized'
-        Tip     = 'Creates and activates the "1con Optimized" power plan: never sleep, power button shuts down, sleep button does nothing, maximum performance.'
-        Confirm = "This will create and activate the '1con Optimized' power plan:`n`n- Sleep, hibernate and hybrid sleep: Never / Off`n- Display off after 15 minutes, hard disk: Never`n- Power button: Shut down, Sleep button: Do nothing`n- Wireless, USB, PCI Express, processor and Intel graphics: maximum performance`n- Hibernation off (also turns off Fast Startup)`n- Sleep removed from the power menu, Lock kept`n`nContinue?"
+        Tip     = 'Creates and activates the "1con Optimized" power plan: never sleep, power button shuts down, sleep button and lid do nothing, maximum performance.'
+        Confirm = "This will create and activate the '1con Optimized' power plan:`n`n- Sleep, hibernate and hybrid sleep: Never / Off`n- Display off after 15 minutes, hard disk: Never`n- Power button: Shut down, Sleep button: Do nothing`n- Closing the lid (laptops): Do nothing`n- Wireless, USB, PCI Express, processor and Intel graphics: maximum performance`n- Hibernation off (also turns off Fast Startup)`n- Sleep removed from the power menu, Lock kept`n`nContinue?"
         Action  = { Set-OptimizedPower }
     }
 )
